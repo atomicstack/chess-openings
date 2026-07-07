@@ -123,8 +123,21 @@ func unionMaiaNets() []string {
 	return out
 }
 
+// prefixedCommand builds the exec name+args for an engine, optionally wrapped
+// by cfg.EnginePrefix (e.g. ["supernice"]) to run it at low CPU priority. The
+// wrapper must exec-chain to the engine so the spawned child IS the engine and
+// stays killable (supernice uses `exec`).
+func prefixedCommand(prefix []string, bin string) (string, []string) {
+	if len(prefix) == 0 {
+		return bin, nil
+	}
+	args := append(append([]string{}, prefix[1:]...), bin)
+	return prefix[0], args
+}
+
 func newStockfishProcess(ctx context.Context, cfg config.Config) (*uci.Process, error) {
-	proc, err := uci.NewProcess(ctx, cfg.StockfishPath)
+	name, args := prefixedCommand(cfg.EnginePrefix, cfg.StockfishPath)
+	proc, err := uci.NewProcess(ctx, name, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +157,8 @@ func newStockfishProcess(ctx context.Context, cfg config.Config) (*uci.Process, 
 }
 
 func newMaiaProcess(ctx context.Context, cfg config.Config, net string) (*uci.Process, error) {
-	proc, err := uci.NewProcess(ctx, cfg.Lc0Path)
+	name, args := prefixedCommand(cfg.EnginePrefix, cfg.Lc0Path)
+	proc, err := uci.NewProcess(ctx, name, args...)
 	if err != nil {
 		return nil, err
 	}

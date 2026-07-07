@@ -16,5 +16,6 @@
   "maxBlundersPerPosition": 5,
   "minLichessGames": 50,
   "minPlausibility": 0.02,
-  "lichessToken": ""
+  "lichessToken": "",
+  "enginePrefix": []
 }

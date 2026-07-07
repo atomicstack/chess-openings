@@ -20,11 +20,12 @@ type Config struct {
 	ProgressPath     string `json:"progressPath"` // "" => stderr
 
 	// concurrency / engine
-	Workers          int    `json:"workers"`
-	HashMB           int    `json:"hashMB"`
-	StockfishDepth   int    `json:"stockfishDepth"`
-	StockfishVersion string `json:"stockfishVersion"` // version string for provenance (e.g., "Stockfish 17")
-	MultiPV          int    `json:"multiPV"`
+	EnginePrefix     []string `json:"enginePrefix"` // optional low-priority wrapper, e.g. ["supernice"] — prepended to each engine exec
+	Workers          int      `json:"workers"`
+	HashMB           int      `json:"hashMB"`
+	StockfishDepth   int      `json:"stockfishDepth"`
+	StockfishVersion string   `json:"stockfishVersion"` // version string for provenance (e.g., "Stockfish 17")
+	MultiPV          int      `json:"multiPV"`
 
 	// severity gate & selection
 	MinEvalDropCp          int `json:"minEvalDropCp"`
