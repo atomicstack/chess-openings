@@ -30,11 +30,16 @@ func New(engineFor func(net string) uci.Engine) *Scorer {
 	return &Scorer{engineFor: engineFor}
 }
 
-// policyRe matches lc0's policy-head "info string <uci-move>  (P: xx.xx%)"
-// lines. lc0's exact info-string format has varied across versions, so all
-// parsing is isolated here and unit-tested against a captured sample rather
-// than depended on elsewhere.
-var policyRe = regexp.MustCompile(`info string (\S+)\s+\(P:\s*([0-9.]+)%\)`)
+// policyRe matches lc0's VerboseMoveStats policy lines, whose real shape is:
+//
+//	info string e2e4  (322 ) N:       0 (+ 0) (P: 50.12%) (WL: ...) ...
+//
+// i.e. the move token is followed by "(<idx> ) N: <n> (+ <m>)" BEFORE the
+// "(P: xx.xx%)" field — so the P group is NOT adjacent to the move. The `.*`
+// skips the intervening node stats. lc0's format has varied across versions,
+// so all parsing is isolated here and unit-tested against captured real output.
+// The engine must be run with VerboseMoveStats=true or it emits no such lines.
+var policyRe = regexp.MustCompile(`^info string (\S+).*\(P:\s*([0-9.]+)%\)`)
 
 // parseMaiaPolicy extracts the per-move policy probability (as a fraction,
 // i.e. percent/100) from raw lc0 output lines. Lines that don't match the
@@ -45,6 +50,9 @@ func parseMaiaPolicy(lines []string) map[string]float64 {
 		m := policyRe.FindStringSubmatch(l)
 		if m == nil {
 			continue
+		}
+		if m[1] == "node" {
+			continue // lc0's root-node summary line, not a real move
 		}
 		if v, err := strconv.ParseFloat(m[2], 64); err == nil {
 			out[m[1]] = v / 100.0

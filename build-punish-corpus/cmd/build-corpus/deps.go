@@ -81,7 +81,12 @@ func buildRealDeps(ctx context.Context, cfg config.Config, prog *progress.Emitte
 
 	sev := &poolSev{pool: sevPool, depth: cfg.StockfishDepth, multiPV: cfg.MultiPV}
 
-	httpClient := &http.Client{Timeout: 30 * time.Second}
+	var httpClient *http.Client
+	if cfg.LichessToken != "" {
+		httpClient = lichess.NewBearerClient(cfg.LichessToken, 30*time.Second)
+	} else {
+		httpClient = &http.Client{Timeout: 30 * time.Second}
+	}
 	lichClient := lichess.NewClient(lichessBaseURL, cfg.LichessCacheDir, httpClient)
 
 	scorer := maia.New(func(net string) uci.Engine {
@@ -144,6 +149,13 @@ func newMaiaProcess(ctx context.Context, cfg config.Config, net string) (*uci.Pr
 		return nil, err
 	}
 	if err := proc.SetOption("WeightsFile", maiaWeightsFile(cfg, net)); err != nil {
+		proc.Close()
+		return nil, err
+	}
+	// lc0 only emits per-move "info string <move> ... (P: ..%)" policy lines
+	// (which maia.parseMaiaPolicy reads) when VerboseMoveStats is enabled.
+	// Without this, RawGo returns no policy and every maia probability is empty.
+	if err := proc.SetOption("VerboseMoveStats", "true"); err != nil {
 		proc.Close()
 		return nil, err
 	}

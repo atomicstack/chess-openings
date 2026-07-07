@@ -16,6 +16,7 @@ type Config struct {
 	Lc0Path          string `json:"lc0Path"`
 	MaiaWeightsDir   string `json:"maiaWeightsDir"`
 	LichessCacheDir  string `json:"lichessCacheDir"`
+	LichessToken     string `json:"lichessToken"` // lichess api token; explorer returns 401 without one
 	ProgressPath     string `json:"progressPath"` // "" => stderr
 
 	// concurrency / engine

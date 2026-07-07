@@ -14,7 +14,27 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
+
+// bearerTransport injects "Authorization: Bearer <token>" on every request.
+// The lichess opening explorer returns 401 without a token.
+type bearerTransport struct {
+	token string
+	base  http.RoundTripper
+}
+
+func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r2 := r.Clone(r.Context())
+	r2.Header.Set("Authorization", "Bearer "+b.token)
+	return b.base.RoundTrip(r2)
+}
+
+// NewBearerClient returns an *http.Client that authenticates every request with
+// the given lichess API token.
+func NewBearerClient(token string, timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, Transport: bearerTransport{token: token, base: http.DefaultTransport}}
+}
 
 type MoveStat struct {
 	Games int

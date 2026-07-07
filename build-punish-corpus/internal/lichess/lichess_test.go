@@ -9,7 +9,25 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 )
+
+func TestNewBearerClient_SendsAuthHeader(t *testing.T) {
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"moves":[{"uci":"e2e4","white":1,"draws":0,"black":0}]}`))
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL, t.TempDir(), NewBearerClient("tok123", 5*time.Second))
+	if _, err := c.Moves(context.Background(), "fen", []int{1600}); err != nil {
+		t.Fatal(err)
+	}
+	if gotAuth != "Bearer tok123" {
+		t.Errorf("Authorization header = %q, want %q", gotAuth, "Bearer tok123")
+	}
+}
 
 func TestMoves_ParsesAndComputesFreq(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
