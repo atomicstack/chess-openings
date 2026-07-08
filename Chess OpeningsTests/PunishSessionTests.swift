@@ -44,6 +44,40 @@ final class PunishSessionTests: XCTestCase {
         XCTAssertNil(s)
     }
 
+    // Regression: a corrupt corpus entry (unparseable blunder SAN) must NOT
+    // leave the session claiming it's the user's turn — see CLAUDE.md "Never
+    // let the user control the wrong side". `bootstrap()` must fail safe and
+    // leave `status == .notStarted` rather than `.waitingForUser`.
+    func test_bootstrap_staysNotStarted_whenBlunderSANFailsToApply() async throws {
+        let (line, key) = italianLine()
+        let corruptCorpus = PunishCorpus(
+            version: 1,
+            provenance: PunishCorpus.Provenance(stockfish: "Stockfish 18", depth: 20, multipv: 12, sourceSeedVersion: 4),
+            positions: [
+                // same FEN key the sample fixture uses for "after 1.e4 e5 2.Nf3" (black to move).
+                "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -": PunishCorpus.PositionEntry(
+                    opponentSide: "black",
+                    bookMove: PunishCorpus.Move(san: "Nc6", uci: "b8c6"),
+                    blunders: [
+                        PunishCorpus.Blunder(
+                            move: PunishCorpus.Move(san: "Zz9", uci: "d8f6"), // unparseable SAN
+                            evalDropCp: 101,
+                            bands: ["beginner"],
+                            refutation: PunishCorpus.Refutation(pv: [], evalAfterCp: 150, mateIn: nil),
+                            lines: ["italian game|masters|f1c4"]
+                        )
+                    ]
+                )
+            ]
+        )
+        let s = try XCTUnwrap(PunishSession(line: line, lineStableKey: key, corpus: corruptCorpus,
+                                            band: .beginner, userSide: .white,
+                                            engine: FakeEngineService()))
+        await s.bootstrap()
+        // the blunder never applied -> must NOT claim it's the user's turn.
+        XCTAssertEqual(s.status, .notStarted)
+    }
+
     func test_bootstrap_firesOnMoveApplied_forLeadUpAndBlunder() async throws {
         let (line, key) = italianLine()
         let s = try XCTUnwrap(PunishSession(line: line, lineStableKey: key, corpus: try corpus(),

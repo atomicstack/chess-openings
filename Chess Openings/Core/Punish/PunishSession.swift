@@ -117,18 +117,37 @@ final class PunishSession {
     /// then plays the opponent's blunder move. Ends with
     /// `status == .waitingForUser` and `position.sideToMove == userSide`
     /// — the opponent just moved, so it's the user's turn.
+    ///
+    /// Fails safe: if any lead-up ply or the blunder itself can't be
+    /// applied (corrupt/unparseable corpus SAN — should never happen, but
+    /// see CLAUDE.md's "Never let the user control the wrong side"), the
+    /// method returns early and `status` stays `.notStarted`. It must
+    /// never claim `.waitingForUser` unless the blunder actually landed
+    /// and it is genuinely `userSide`'s turn.
     func bootstrap() async {
         var board = Board(position: .standard)
         for ply in leadUpPlies {
             let pre = board.position
-            guard let committed = Self.applySan(ply.san, to: &board) else { continue }
+            guard let committed = Self.applySan(ply.san, to: &board) else {
+                // fail-safe: corrupt corpus should never reach here; never
+                // claim it's the user's turn on a bad apply.
+                return
+            }
             let post = board.position
             record(committed, pre: pre, post: post, byUser: pre.sideToMove == userSide.ckColor)
         }
         let pre = board.position
-        if let committed = Self.applySan(blunder.move.san, to: &board) {
-            let post = board.position
-            record(committed, pre: pre, post: post, byUser: false)
+        guard let committed = Self.applySan(blunder.move.san, to: &board) else {
+            // fail-safe: corrupt corpus should never reach here; never
+            // claim it's the user's turn on a bad apply.
+            return
+        }
+        let post = board.position
+        record(committed, pre: pre, post: post, byUser: false)
+        guard post.sideToMove == userSide.ckColor else {
+            // fail-safe: blunder applied but somehow left the wrong side
+            // to move — should never happen, but never claim otherwise.
+            return
         }
         status = .waitingForUser
     }
