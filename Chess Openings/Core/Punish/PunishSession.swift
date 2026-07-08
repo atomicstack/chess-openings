@@ -214,11 +214,43 @@ final class PunishSession {
         var board = boardFromHistory()
         let committed = Self.applyMove(move, to: &board)
         let post = board.position
-
-        let raw = await engine.evaluate(at: post, budget: .depth(12))
-        let userPOV = -Self.cp(raw)
         let bestUserPOV = blunder.refutation.evalAfterCp
 
+        // Fast path: the user played the canonically best move — the
+        // refutation already cached in the corpus. Its evaluation IS the
+        // stored `evalAfterCp`, so we can grade and accept it WITHOUT a
+        // live engine query. This is the common "correct" case, and
+        // short-circuiting it keeps the verdict instant instead of
+        // waiting on a depth-12 stockfish search. The refutation is the
+        // puzzle's defined answer, so it always counts as solved.
+        if isRefutationMove(move, in: pre) {
+            finishSolved(committed: committed, pre: pre, post: post,
+                         userPOV: bestUserPOV, bestUserPOV: bestUserPOV)
+            return
+        }
+
+        // Slow path: an arbitrary user move still needs a live evaluation
+        // to know whether it's winning enough to accept.
+        let raw = await engine.evaluate(at: post, budget: .depth(12))
+        let userPOV = -Self.cp(raw)
+
+        if userPOV >= winThresholdCp {
+            finishSolved(committed: committed, pre: pre, post: post,
+                         userPOV: userPOV, bestUserPOV: bestUserPOV)
+        } else {
+            // Reject: do not touch history/position — the session stays
+            // at the blunder position with the user still to move.
+            status = .showRefutation
+            onFailed?()
+        }
+    }
+
+    /// Grade an accepted move (fast or slow path) and transition to
+    /// `.solved`. `userPOV` is the resulting eval from the user's point
+    /// of view; on the fast path it equals `bestUserPOV` (the user played
+    /// the best move), so the quality resolves to `.best`/`.brilliant`.
+    private func finishSolved(committed: Move, pre: Position, post: Position,
+                              userPOV: Int, bestUserPOV: Int) {
         let brilliant = isBrilliantCandidate(
             userMove: committed,
             pre: pre,
@@ -234,17 +266,20 @@ final class PunishSession {
             bestEvalIsWinning: bestUserPOV >= winThresholdCp,
             isBrilliantCandidate: brilliant
         )
+        record(committed, pre: pre, post: post, byUser: true)
+        status = .solved(quality)
+        onSolved?(quality)
+    }
 
-        if userPOV >= winThresholdCp {
-            record(committed, pre: pre, post: post, byUser: true)
-            status = .solved(quality)
-            onSolved?(quality)
-        } else {
-            // Reject: do not touch history/position — the session stays
-            // at the blunder position with the user still to move.
-            status = .showRefutation
-            onFailed?()
-        }
+    /// True when `move` is the corpus refutation's first move. Compared by
+    /// parsing the stored SAN in `pre` and matching start/end/promotion,
+    /// so it's robust to UCI castling-convention differences.
+    private func isRefutationMove(_ move: Move, in pre: Position) -> Bool {
+        guard let san = blunder.refutation.pv.first?.san,
+              let ref = SANParser.parse(move: san, in: pre) else { return false }
+        return ref.start == move.start
+            && ref.end == move.end
+            && ref.promotedPiece?.kind == move.promotedPiece?.kind
     }
 
     /// Returns from `.showRefutation` to `.waitingForUser` at the blunder

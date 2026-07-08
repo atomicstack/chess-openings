@@ -113,14 +113,28 @@ extension PunishSessionTests {
 
     func test_winningPunish_isSolved() async throws {
         let fake = FakeEngineService()
+        // A NON-refutation winning move takes the slow (engine) path.
         // after the user's move it's black to move; a strongly +white position
         // reads as negative from black's POV. -180 (black POV) -> +180 user POV >= 150.
         fake.scriptedEvaluations = [.cp(-180)]
         let s = try await session(engine: fake)
-        let refuting = try makeMove("b1c3", in: s.position)   // Nc3 (matches refutation pv[0])
+        let winning = try makeMove("d2d4", in: s.position)   // not the refutation (b1c3)
+        await s.submit(winning)
+        if case .solved(let q) = s.status { XCTAssertNotEqual(q, .miss) }
+        else { XCTFail("expected solved, got \(s.status)") }
+        XCTAssertEqual(fake.evaluateCalls, 1)   // slow path did query the engine
+    }
+
+    /// The cached refutation move is accepted instantly, WITHOUT a live
+    /// engine query — this is the latency fast path.
+    func test_refutationMove_isSolved_withoutEngineCall() async throws {
+        let fake = FakeEngineService()   // no scripted evals — must not be needed
+        let s = try await session(engine: fake)
+        let refuting = try makeMove("b1c3", in: s.position)   // Nc3 == refutation pv[0]
         await s.submit(refuting)
         if case .solved(let q) = s.status { XCTAssertNotEqual(q, .miss) }
         else { XCTFail("expected solved, got \(s.status)") }
+        XCTAssertEqual(fake.evaluateCalls, 0)   // fast path: engine never called
     }
 
     func test_losingPunish_showsRefutation_andRestoresUserToMove() async throws {

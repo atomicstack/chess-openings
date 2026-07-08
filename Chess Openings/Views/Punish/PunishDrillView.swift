@@ -263,6 +263,14 @@ struct PunishDrillView: View {
             ) {
                 restorePunishPlayout(from: saved)
             }
+            // Warm the engine (NNUE load) in the background so the first
+            // graded move that DOES need a live eval — an off-book reply
+            // that isn't the cached refutation — doesn't pay cold-start
+            // latency on top of the search. The refutation itself is
+            // graded instantly from the corpus with no engine call.
+            if let pos = session?.position {
+                Task { _ = await engine.evaluate(at: pos, budget: .depth(1)) }
+            }
         }
         .onDisappear {
             // Each visit to this screen spins up its own `EngineService`
@@ -331,11 +339,14 @@ struct PunishDrillView: View {
                     Text("missed it — here's the punish")
                         .font(.callout)
                         .foregroundStyle(Color(red: 0.85, green: 0.35, blue: 0.25))
-                    Text(refutationSAN(for: s))
+                    Text(numberedRefutation(for: s))
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                        .multilineTextAlignment(.leading)
+                        // Wrap at the screen edge and grow vertically
+                        // instead of truncating to one line.
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -789,8 +800,27 @@ struct PunishDrillView: View {
         return BoardView.BestMoveArrow(from: parsed.from, to: parsed.to)
     }
 
-    private func refutationSAN(for s: PunishSession) -> String {
-        s.revealRefutationPV().map(\.san).joined(separator: " ")
+    /// The refutation line as a numbered, wrappable SAN string, e.g.
+    /// "3. Nxh6 h4 4. a5 h5 …" — numbered from the blunder position's
+    /// move number and side (the user is to move there). Black-to-move
+    /// starts with the "N... san" ellipsis form.
+    private func numberedRefutation(for s: PunishSession) -> String {
+        let pv = s.revealRefutationPV()
+        guard !pv.isEmpty else { return "" }
+        let fields = s.position.fen.split(separator: " ")
+        var moveNo = Int(fields.last ?? "1") ?? 1
+        var whiteToMove = (s.userSide == .white)
+        var parts: [String] = []
+        for (i, m) in pv.enumerated() {
+            if whiteToMove {
+                parts.append("\(moveNo). \(m.san)")
+            } else {
+                parts.append(i == 0 ? "\(moveNo)... \(m.san)" : m.san)
+                moveNo += 1
+            }
+            whiteToMove.toggle()
+        }
+        return parts.joined(separator: " ")
     }
 
     private func parseUci(_ uci: String) -> (from: Square, to: Square)? {
