@@ -10,6 +10,7 @@ struct Chess_OpeningsApp: App {
             LineProgress.self,
             UserSettings.self,
             PersistedPlayoutState.self,
+            PunishProgress.self,
         ])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
         do {
