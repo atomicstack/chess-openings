@@ -2,3 +2,8 @@
 /.seed-cache/
 /.lichess-cache/
 *.out
+/config.json
+/punish-corpus.json
+/progress.log
+/monitor.sh
+/run.log
