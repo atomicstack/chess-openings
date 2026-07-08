@@ -10,10 +10,16 @@ final class UserSettings {
     var engineLevel: Int = 10
     var moveAnalysisDepth: Int = 10
     var moveQualityBadgeMs: Int = 1750
+    var punishRatingBandRaw: String = RatingBand.intermediate.rawValue
 
     var drillMode: DrillMode {
         get { DrillMode(rawValue: drillModeRaw) ?? .strict }
         set { drillModeRaw = newValue.rawValue }
+    }
+
+    var punishRatingBand: RatingBand {
+        get { RatingBand(rawValue: punishRatingBandRaw) ?? .intermediate }
+        set { punishRatingBandRaw = newValue.rawValue }
     }
 
     init(
