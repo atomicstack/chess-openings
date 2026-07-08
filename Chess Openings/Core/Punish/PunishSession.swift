@@ -44,6 +44,10 @@ final class PunishSession {
     /// `line.plies` up to (not including) the chosen opponent slot.
     private let leadUpPlies: [BookPly]
 
+    /// Centipawn threshold (user pov) at or above which a punishing
+    /// reply counts as "solved" rather than triggering show-and-retry.
+    var winThresholdCp: Int = 150
+
     // Defensive `nonisolated deinit`, matching CLAUDE.md's "Default
     // MainActor isolation" guidance: the project's default MainActor
     // isolation gives every unmarked class an *isolated* deinit. The
@@ -150,6 +154,116 @@ final class PunishSession {
             return
         }
         status = .waitingForUser
+    }
+
+    /// The refutation principal variation the corpus recorded for the
+    /// current blunder — exposed for the "show and retry" UI to render
+    /// after a missed punish. Corresponds to `blunder.refutation.pv`.
+    func revealRefutationPV() -> [PunishCorpus.Move] {
+        blunder.refutation.pv
+    }
+
+    /// Normalise an `EngineEvaluation` to a single signed centipawn
+    /// integer so it can be compared/subtracted like `MoveQuality.classify`
+    /// expects. Mate scores are folded onto the same cp scale, offset by
+    /// `mateScale` so they always outrank any realistic material cp score
+    /// while still ordering faster mates as more extreme than slower ones.
+    static func cp(_ e: EngineEvaluation, mateScale: Int = 100_000) -> Int {
+        switch e {
+        case .cp(let v): return v
+        case .mate(let n): return n >= 0 ? mateScale - n : -mateScale - n
+        }
+    }
+
+    /// Grades the user's attempted punish. Rebuilds a fresh `Board` at
+    /// the current position (replaying `history`), applies `move`, and
+    /// live-evaluates the resulting position.
+    ///
+    /// Live eval convention: `engine.evaluate` scores from the pov of
+    /// whoever is to move in the position handed to it. After the
+    /// user's move it's the OPPONENT to move, so the raw score is from
+    /// the opponent's pov — negate it to get the user's pov before
+    /// comparing against `blunder.refutation.evalAfterCp` (which is
+    /// recorded user-pov by the corpus).
+    ///
+    /// - `userPOV >= winThresholdCp`: the move is committed to history
+    ///   (same `record` path as `bootstrap`, so `onMoveApplied` fires
+    ///   and audio/UI stay in sync) and `status = .solved(quality)`.
+    /// - otherwise: the move is discarded. `position`/`history` are left
+    ///   untouched at the blunder position — `position.sideToMove` is
+    ///   therefore still `userSide`, preserving CLAUDE.md's "never let
+    ///   the user control the wrong side" invariant through show-and-retry.
+    func submit(_ move: Move) async {
+        guard status == .waitingForUser else { return }
+        status = .evaluating
+
+        let pre = position
+        var board = boardFromHistory()
+        let committed = Self.applyMove(move, to: &board)
+        let post = board.position
+
+        let raw = await engine.evaluate(at: post, budget: .depth(12))
+        let userPOV = -Self.cp(raw)
+        let bestUserPOV = blunder.refutation.evalAfterCp
+
+        let brilliant = isBrilliantCandidate(
+            userMove: committed,
+            pre: pre,
+            post: post,
+            userSide: userSide,
+            bestUci: blunder.refutation.pv.first?.uci,
+            bestEvalCp: bestUserPOV,
+            actualEvalCp: userPOV
+        )
+        let quality = MoveQuality.classify(
+            bestEvalCp: bestUserPOV,
+            actualEvalCp: userPOV,
+            bestEvalIsWinning: bestUserPOV >= winThresholdCp,
+            isBrilliantCandidate: brilliant
+        )
+
+        if userPOV >= winThresholdCp {
+            record(committed, pre: pre, post: post, byUser: true)
+            status = .solved(quality)
+        } else {
+            // Reject: do not touch history/position — the session stays
+            // at the blunder position with the user still to move.
+            status = .showRefutation
+        }
+    }
+
+    /// Rebuild a `Board` at the session's current position by replaying
+    /// `history` from the standard starting position (mirrors
+    /// `DrillSession.rebuildBoardFromHistory` / `EnginePlayoutSession.
+    /// rebuildBoardFromHistory(from:)`; `PunishSession` always starts its
+    /// own board from `.standard`, same as `bootstrap()`).
+    private func boardFromHistory() -> Board {
+        var board = Board(position: .standard)
+        for move in history {
+            Self.applyMove(move, to: &board)
+        }
+        return board
+    }
+
+    /// Apply a chesskit `Move` object (as opposed to a SAN string —
+    /// see `applySan` below) to `board`, following the required
+    /// promotion two-step (CLAUDE.md's "Promotion: two-step or you'll
+    /// ship the bug a third time"): `board.move(pieceAt:to:)` only
+    /// half-applies a promotion, so if `board.state` parks at
+    /// `.promotion(_)` we must follow up with `completePromotion`.
+    /// Returns the chesskit-processed move (capture/castle/check
+    /// metadata populated) for callers that forward it via
+    /// `onMoveApplied` or brilliant-move heuristics.
+    @discardableResult
+    private static func applyMove(_ move: Move, to board: inout Board) -> Move {
+        let pending = board.move(pieceAt: move.start, to: move.end)
+        var committed = pending ?? move
+        if case .promotion = board.state,
+           let pending,
+           let promo = move.promotedPiece {
+            committed = board.completePromotion(of: pending, to: promo.kind)
+        }
+        return committed
     }
 
     /// Append a played move to the parallel history arrays, update

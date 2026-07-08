@@ -108,3 +108,67 @@ final class PunishSessionTests: XCTestCase {
         }
     }
 }
+
+// MARK: - Task 7: live-graded submit
+
+extension PunishSessionTests {
+    private func session(engine: EngineServicing) async throws -> PunishSession {
+        let (line, key) = italianLine()
+        let s = try XCTUnwrap(PunishSession(line: line, lineStableKey: key, corpus: try corpus(),
+                                            band: .beginner, userSide: .white, engine: engine))
+        await s.bootstrap()
+        return s
+    }
+
+    func test_winningPunish_isSolved() async throws {
+        let fake = FakeEngineService()
+        // after the user's move it's black to move; a strongly +white position
+        // reads as negative from black's POV. -180 (black POV) -> +180 user POV >= 150.
+        fake.scriptedEvaluations = [.cp(-180)]
+        let s = try await session(engine: fake)
+        let refuting = try makeMove("b1c3", in: s.position)   // Nc3 (matches refutation pv[0])
+        await s.submit(refuting)
+        if case .solved(let q) = s.status { XCTAssertNotEqual(q, .miss) }
+        else { XCTFail("expected solved, got \(s.status)") }
+    }
+
+    func test_losingPunish_showsRefutation_andRestoresUserToMove() async throws {
+        let fake = FakeEngineService()
+        fake.scriptedEvaluations = [.cp(20)]   // black-POV +20 -> user POV -20, not winning
+        let s = try await session(engine: fake)
+        let weak = try makeMove("a2a3", in: s.position)
+        await s.submit(weak)
+        XCTAssertEqual(s.status, .showRefutation)
+        XCTAssertEqual(s.position.sideToMove, .white)          // back to user to move
+        XCTAssertEqual(s.revealRefutationPV().first?.uci, "b1c3")
+    }
+
+    /// Build a ChessKit `Move` from a uci string + a position, mirroring
+    /// `EnginePlayoutSession.parseUCI` (see CLAUDE.md's `Square(_:)` gotcha —
+    /// the initialiser is non-failable and silently snaps malformed input to
+    /// `.a1`, so squares are validated before use).
+    private func makeMove(_ uci: String, in position: Position) throws -> Move {
+        guard uci.count >= 4,
+              Self.isAlgebraicSquare(String(uci.prefix(2))),
+              Self.isAlgebraicSquare(String(uci.dropFirst(2).prefix(2)))
+        else { throw TestMoveError.malformedUCI(uci) }
+        let from = Square(String(uci.prefix(2)))
+        let to = Square(String(uci.dropFirst(2).prefix(2)))
+        guard let piece = position.piece(at: from) else {
+            throw TestMoveError.noPieceAtStart(uci)
+        }
+        return Move(result: .move, piece: piece, start: from, end: to)
+    }
+
+    private static func isAlgebraicSquare(_ s: String) -> Bool {
+        guard s.count == 2 else { return false }
+        let file = s.first!
+        let rank = s.last!
+        return ("a"..."h").contains(file) && ("1"..."8").contains(rank)
+    }
+
+    private enum TestMoveError: Error {
+        case malformedUCI(String)
+        case noPieceAtStart(String)
+    }
+}
