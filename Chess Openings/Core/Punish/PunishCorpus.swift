@@ -1,6 +1,12 @@
 import Foundation
 
-final class PunishCorpus {
+// `nonisolated` is REQUIRED: the project builds with SWIFT_DEFAULT_ACTOR_ISOLATION =
+// MainActor, so a bare `final class` becomes @MainActor-isolated and gets an
+// *isolated deinit*. This read-only corpus is created/read/freed from non-@MainActor
+// contexts (XCTest methods, background engine eval), and an off-main isolated-deinit
+// hop crashes (swift_task_deinitOnExecutorImpl heap corruption). All stored state is
+// immutable + Sendable, so the corpus is safe to share across actors.
+nonisolated final class PunishCorpus: Sendable {
     struct Move: Codable, Hashable { let san: String; let uci: String }
     struct Refutation: Codable { let pv: [Move]; let evalAfterCp: Int; let mateIn: Int? }
     struct Blunder: Codable {
