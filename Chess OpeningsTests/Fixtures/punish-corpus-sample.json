@@ -1,0 +1,23 @@
+{ "version": 1,
+  "provenance": { "stockfish": "Stockfish 18", "depth": 20, "multipv": 12,
+                  "maiaNets": ["maia-1100"], "lichessBuckets": [0,1000], "sourceSeedVersion": 4 },
+  "positions": {
+    "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -": {
+      "opponentSide": "black",
+      "bookMove": { "san": "Nc6", "uci": "b8c6" },
+      "blunders": [
+        { "move": { "san": "Qf6", "uci": "d8f6" }, "evalDropCp": 101,
+          "bands": ["beginner","intermediate"],
+          "plausibility": { "beginner": { "lichessFreq": 0.03, "lichessGames": 100, "maiaProb": 0.0 } },
+          "refutation": { "pv": [ { "san": "Nc3", "uci": "b1c3" }, { "san": "Bc4", "uci": "f1c4" } ],
+                          "evalAfterCp": 150, "mateIn": null },
+          "lines": ["italian game|masters|f1c4"] },
+        { "move": { "san": "f6", "uci": "f7f6" }, "evalDropCp": 260,
+          "bands": ["beginner"],
+          "plausibility": { "beginner": { "lichessFreq": 0.02, "lichessGames": 80, "maiaProb": 0.0 } },
+          "refutation": { "pv": [ { "san": "Nxe5", "uci": "f3e5" } ], "evalAfterCp": 320, "mateIn": null },
+          "lines": ["italian game|masters|f1c4"] }
+      ]
+    }
+  }
+}
