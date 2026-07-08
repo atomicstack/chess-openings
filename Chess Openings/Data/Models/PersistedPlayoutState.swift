@@ -99,5 +99,41 @@ final class PersistedPlayoutState {
     enum Phase: String {
         case drill
         case playout
+        /// A "play vs engine" tear-off started from a punish-mode
+        /// puzzle. Distinct from `.playout` (drill's tear-off) so a
+        /// punish and a drill playout for the SAME (openingId, lineId)
+        /// can coexist without one clobbering or auto-resuming the
+        /// other — see `match`/`all` below.
+        case punishPlayout
+    }
+}
+
+extension PersistedPlayoutState {
+    /// Most-recent saved row for this line whose phase is in `phases`.
+    /// Callers scope this to the phase family they own — drill/playout
+    /// code passes `[.drill, .playout]`, punish passes
+    /// `[.punishPlayout]` — so the two never see each other's rows even
+    /// when they share an `(openingId, lineId)`.
+    static func match(
+        in rows: [PersistedPlayoutState],
+        openingId: UUID,
+        lineId: UUID,
+        phases: Set<Phase>
+    ) -> PersistedPlayoutState? {
+        rows
+            .filter { $0.openingId == openingId && $0.lineId == lineId && phases.contains($0.phaseKind) }
+            .max { $0.savedAt < $1.savedAt }
+    }
+
+    /// All saved rows for this line whose phase is in `phases`. Used
+    /// for phase-scoped cleanup (e.g. clearing a finished game without
+    /// touching the other phase family's row for the same line).
+    static func all(
+        in rows: [PersistedPlayoutState],
+        openingId: UUID,
+        lineId: UUID,
+        phases: Set<Phase>
+    ) -> [PersistedPlayoutState] {
+        rows.filter { $0.openingId == openingId && $0.lineId == lineId && phases.contains($0.phaseKind) }
     }
 }

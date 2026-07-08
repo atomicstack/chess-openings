@@ -588,15 +588,22 @@ struct DrillView: View {
         // the moves that led up to the playout and exiting playout
         // lands the user back exactly where they tore off — whether
         // that was a finished line or a mid-line position.
-        if let saved = persistedPlayouts.first(where: {
-            $0.openingId == opening.id && $0.lineId == line.id
-        }) {
+        // Scoped to drill's own phase family — a punish-mode playout row
+        // for this same line must never be picked up here (it would
+        // resume the wrong session type). See PersistedPlayoutState.match.
+        if let saved = PersistedPlayoutState.match(
+            in: persistedPlayouts, openingId: opening.id, lineId: line.id,
+            phases: [.drill, .playout]
+        ) {
             switch saved.phaseKind {
             case .playout:
                 restoreDrillPrefix(from: saved, into: s)
                 restorePlayout(from: saved)
             case .drill:
                 restoreDrill(from: saved, into: s)
+            case .punishPlayout:
+                // Unreachable — filtered out by the `phases:` scope above.
+                break
             }
         } else if opening.side == .black {
             scheduleBlackSideAutoplay(on: s)
@@ -778,7 +785,12 @@ struct DrillView: View {
         let prefixData = (try? JSONEncoder().encode(prefixStored)) ?? Data()
         let oid = opening.id
         let lid = line.id
-        let existing = persistedPlayouts.first { $0.openingId == oid && $0.lineId == lid }
+        // Scoped to drill's own phase family so this never picks up (or
+        // overwrites) a punish-mode playout row for the same line.
+        let existing = PersistedPlayoutState.match(
+            in: persistedPlayouts, openingId: oid, lineId: lid,
+            phases: [.drill, .playout]
+        )
         if let existing {
             // a phase transition (drill → playout) reuses the row, so
             // bump phase too — otherwise the row would still resume
@@ -818,7 +830,11 @@ struct DrillView: View {
         guard playout == nil, let s = session else { return }
         let oid = opening.id
         let lid = line.id
-        let existing = persistedPlayouts.first { $0.openingId == oid && $0.lineId == lid }
+        // Scoped to drill's own phase family — see snapshotPlayoutState.
+        let existing = PersistedPlayoutState.match(
+            in: persistedPlayouts, openingId: oid, lineId: lid,
+            phases: [.drill, .playout]
+        )
         if s.history.isEmpty {
             if let existing { modelContext.delete(existing) }
             try? modelContext.save()
@@ -858,7 +874,12 @@ struct DrillView: View {
     private func clearPersistedPlayout() {
         let oid = opening.id
         let lid = line.id
-        for state in persistedPlayouts where state.openingId == oid && state.lineId == lid {
+        // Scoped to drill's own phase family — a punish-mode playout row
+        // for this same line must survive drill's cleanup.
+        for state in PersistedPlayoutState.all(
+            in: persistedPlayouts, openingId: oid, lineId: lid,
+            phases: [.drill, .playout]
+        ) {
             modelContext.delete(state)
         }
         try? modelContext.save()

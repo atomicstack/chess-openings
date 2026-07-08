@@ -22,6 +22,7 @@ struct PunishDrillView: View {
     @Environment(\.punishCorpus) private var corpus
     @Environment(\.modelContext) private var modelContext
     @Query private var settingsList: [UserSettings]
+    @Query private var persistedPlayouts: [PersistedPlayoutState]
 
     @State private var session: PunishSession?
     @State private var engine = EngineService()
@@ -43,6 +44,10 @@ struct PunishDrillView: View {
     /// reused `engine` above drives it — no second `EngineService`.
     @State private var playout: EnginePlayoutSession?
     @State private var playoutHint: EngineMove?
+    /// FEN the active playout tore off from — mirrors
+    /// `DrillView.playoutStartingFEN`. Needed to rebuild the session on
+    /// resume and to persist as `PersistedPlayoutState.startingFEN`.
+    @State private var playoutStartingFEN: String?
     /// Which match-management action is awaiting user confirmation.
     /// `nil` when no modal is up.
     @State private var pendingConfirmation: PlayoutConfirmation?
@@ -227,6 +232,16 @@ struct PunishDrillView: View {
             hintShown = false
             solutionShown = false
             refreshPlayoutHintIfNeeded()
+            // Persist the current punish-playout snapshot so a relaunch
+            // can resume from this ply — mirrors DrillView's
+            // snapshotPlayoutState call in the same onChange.
+            snapshotPunishPlayout()
+        }
+        .onChange(of: playoutGameIsOver) { _, isOver in
+            // The game ended (mate, resign, draw, etc.) — wipe the
+            // snapshot so the next launch doesn't try to resume into a
+            // finished game. Mirrors DrillView's equivalent handler.
+            if isOver { clearPersistedPunishPlayout() }
         }
         .onChange(of: hintShown) { _, _ in
             refreshPlayoutHintIfNeeded()
@@ -238,6 +253,16 @@ struct PunishDrillView: View {
             startSession()
             sessionBuildAttempted = true
             await session?.bootstrap()
+            // Auto-resume a punish-mode playout left mid-game on this
+            // line. Scoped to `.punishPlayout` only — never picks up a
+            // drill/playout row for the same line (see
+            // PersistedPlayoutState.match).
+            if let saved = PersistedPlayoutState.match(
+                in: persistedPlayouts, openingId: opening.id, lineId: line.id,
+                phases: [.punishPlayout]
+            ) {
+                restorePunishPlayout(from: saved)
+            }
         }
         .onDisappear {
             // Each visit to this screen spins up its own `EngineService`
@@ -484,8 +509,9 @@ struct PunishDrillView: View {
         )
         wirePlayoutCallbacks(on: newPlayout)
         moveAnnotation = nil
+        playoutStartingFEN = s.position.fen
         playout = newPlayout
-        // TODO(punish-persistence, pass 2): snapshot/restore playout state
+        snapshotPunishPlayout()
         Task { await newPlayout.bootstrap() }
     }
 
@@ -534,6 +560,112 @@ struct PunishDrillView: View {
         }
     }
 
+    // MARK: - playout persistence (mirrors DrillView's playout persistence,
+    // scoped to the `.punishPlayout` phase family so it can never collide
+    // with a drill/playout row for the same (openingId, lineId) — see
+    // PersistedPlayoutState.match / .all and CLAUDE.md's collision note.
+
+    /// Whether the active playout reached a terminal state (mate, draw,
+    /// resignation, etc.). Drives snapshot cleanup so a finished game
+    /// isn't auto-resumed on next launch. Mirrors `DrillView.playoutGameIsOver`.
+    private var playoutGameIsOver: Bool {
+        if case .gameOver = playout?.status { return true }
+        return false
+    }
+
+    /// Persist the punish-playout snapshot for this line, creating a new
+    /// `PersistedPlayoutState` row (phase `.punishPlayout`) if needed.
+    /// Called on every history change (incl. undo) so a relaunch puts the
+    /// user back at the current ply. Cleared by
+    /// `clearPersistedPunishPlayout` on exit / game end. Mirrors
+    /// `DrillView.snapshotPlayoutState`, minus the drill-prefix column —
+    /// punish has no book-line prefix to replay ahead of the playout.
+    private func snapshotPunishPlayout() {
+        guard let p = playout, let startingFEN = playoutStartingFEN else { return }
+        let stored = zip(p.history, p.historyByUser).map { (move, byUser) in
+            StoredMove(move: move, byUser: byUser)
+        }
+        let data = (try? JSONEncoder().encode(stored)) ?? Data()
+        let oid = opening.id
+        let lid = line.id
+        let existing = PersistedPlayoutState.match(
+            in: persistedPlayouts, openingId: oid, lineId: lid,
+            phases: [.punishPlayout]
+        )
+        if let existing {
+            existing.startingFEN = startingFEN
+            existing.userSideRaw = opening.side == .black ? "black" : "white"
+            existing.engineLevel = p.level.stockfishSkill
+            existing.movesData = data
+            existing.savedAt = Date()
+        } else {
+            let new = PersistedPlayoutState(
+                openingId: oid,
+                lineId: lid,
+                startingFEN: startingFEN,
+                userSideRaw: opening.side == .black ? "black" : "white",
+                engineLevel: p.level.stockfishSkill,
+                movesData: data,
+                phase: .punishPlayout
+            )
+            modelContext.insert(new)
+        }
+        try? modelContext.save()
+    }
+
+    /// Resume a previously persisted punish playout. Builds the playout
+    /// session at the saved starting position, silently replays the saved
+    /// move history into it, wires the live callbacks the way
+    /// `startPlayout` does, then hands control back to the user (or kicks
+    /// the engine straight into thinking if the saved state says it's the
+    /// engine's turn). No-op (and wipes the row) if the snapshot can't be
+    /// reconstructed — mirrors `DrillView.restorePlayout`.
+    private func restorePunishPlayout(from saved: PersistedPlayoutState) {
+        guard let startingPos = Position(fen: saved.startingFEN) else {
+            modelContext.delete(saved)
+            try? modelContext.save()
+            return
+        }
+        let userSide: Side = saved.userSideRaw == "black" ? .black : .white
+        let level = EngineLevel(rawSkill: saved.engineLevel)
+        let restoredPlayout = EnginePlayoutSession(
+            startingPosition: startingPos,
+            userSide: userSide,
+            level: level,
+            engine: engine
+        )
+        guard let reconstructed = saved.moves.reconstruct(from: startingPos) else {
+            modelContext.delete(saved)
+            try? modelContext.save()
+            return
+        }
+        restoredPlayout.restore(history: reconstructed)
+        wirePlayoutCallbacks(on: restoredPlayout)
+        moveAnnotation = nil
+        playoutStartingFEN = saved.startingFEN
+        playout = restoredPlayout
+        if restoredPlayout.status == .engineThinking {
+            Task { await restoredPlayout.bootstrap() }
+        }
+    }
+
+    /// Remove the persisted punish-playout snapshot for this line
+    /// (called when the user exits playout or the game ends — we don't
+    /// want to resume into a finished game on next launch). Scoped to
+    /// `.punishPlayout` only — a drill/playout row for the same line is
+    /// untouched. Mirrors `DrillView.clearPersistedPlayout`.
+    private func clearPersistedPunishPlayout() {
+        let oid = opening.id
+        let lid = line.id
+        for row in PersistedPlayoutState.all(
+            in: persistedPlayouts, openingId: oid, lineId: lid,
+            phases: [.punishPlayout]
+        ) {
+            modelContext.delete(row)
+        }
+        try? modelContext.save()
+    }
+
     /// Run the action the user just confirmed via the modal. Uses
     /// `EnginePlayoutSession`'s real draw/resign method names.
     private func executePendingConfirmation(_ kind: PlayoutConfirmation) {
@@ -551,8 +683,15 @@ struct PunishDrillView: View {
     /// Tear back down to the puzzle. The underlying `PunishSession` was
     /// never touched by the playout, so the puzzle resumes exactly
     /// where it was torn off.
+    ///
+    /// Known-acceptable limitation: a *restored* punish playout (i.e.
+    /// one that survived an app kill), on exit, returns the user to
+    /// the freshly-bootstrapped puzzle (the blunder position,
+    /// `.waitingForUser`) rather than the exact pre-tear-off puzzle
+    /// state — only the playout itself is persisted, not the puzzle's
+    /// progress within it. Acceptable for v1; not fixed here.
     private func exitPlayout() {
-        // TODO(punish-persistence, pass 2): snapshot/restore playout state
+        clearPersistedPunishPlayout()
         playout = nil
         playoutHint = nil
         moveAnnotation = nil
