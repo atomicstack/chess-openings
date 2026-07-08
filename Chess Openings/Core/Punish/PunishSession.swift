@@ -40,6 +40,19 @@ final class PunishSession {
     /// so the existing audio plumbing works unchanged.
     var onMoveApplied: ((Move, Position, Position, Bool) -> Void)?
 
+    /// Fires immediately after `submit` transitions to `.solved(quality)`
+    /// — i.e. the user found a sufficiently strong punishing reply.
+    /// `PunishSession+Persistence.attachProgressTracking` wires this to
+    /// upsert a `PunishProgress` row; composes with any pre-existing
+    /// closure rather than overwriting it (mirrors `DrillSession`'s
+    /// `onLineComplete` composition pattern).
+    var onSolved: ((MoveQuality) -> Void)?
+
+    /// Fires immediately after `submit` transitions to `.showRefutation`
+    /// — i.e. the user missed the punish. Same composition contract as
+    /// `onSolved`.
+    var onFailed: (() -> Void)?
+
     /// The book plies to autoplay before the blunder — everything in
     /// `line.plies` up to (not including) the chosen opponent slot.
     private let leadUpPlies: [BookPly]
@@ -225,10 +238,12 @@ final class PunishSession {
         if userPOV >= winThresholdCp {
             record(committed, pre: pre, post: post, byUser: true)
             status = .solved(quality)
+            onSolved?(quality)
         } else {
             // Reject: do not touch history/position — the session stays
             // at the blunder position with the user still to move.
             status = .showRefutation
+            onFailed?()
         }
     }
 

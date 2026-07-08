@@ -6,19 +6,14 @@ import ChessKit
 final class PunishSessionTests: XCTestCase {
     // Italian: 1.e4 e5 2.Nf3 — after 2.Nf3 it's black (opponent) to move; the
     // sample corpus has a blunder (Qf6) at that position. User plays white.
+    // Delegates to `PunishTestFixtures` (shared with `PunishProgressTests`
+    // — see task 10 brief) so both suites stay in sync on the fixture.
     private func italianLine() -> (LineSnapshot, String) {
-        let plies = [
-            BookPly(san: "e4", uci: "e2e4"),
-            BookPly(san: "e5", uci: "e7e5"),
-            BookPly(san: "Nf3", uci: "g1f3"),
-            BookPly(san: "Nc6", uci: "b8c6"),   // opponent book at the slot
-        ]
-        return (LineSnapshot(plies: plies), "italian game|masters|f1c4")
+        PunishTestFixtures.italianLine()
     }
 
     private func corpus() throws -> PunishCorpus {
-        let url = Bundle(for: PunishCorpusTests.self).url(forResource: "punish-corpus-sample", withExtension: "json")!
-        return try PunishCorpus(data: try Data(contentsOf: url))
+        try PunishTestFixtures.corpus()
     }
 
     func test_bootstrap_reachesBlunder_userToMove() async throws {
@@ -113,11 +108,7 @@ final class PunishSessionTests: XCTestCase {
 
 extension PunishSessionTests {
     private func session(engine: EngineServicing) async throws -> PunishSession {
-        let (line, key) = italianLine()
-        let s = try XCTUnwrap(PunishSession(line: line, lineStableKey: key, corpus: try corpus(),
-                                            band: .beginner, userSide: .white, engine: engine))
-        await s.bootstrap()
-        return s
+        try await PunishTestFixtures.session(engine: engine)
     }
 
     func test_winningPunish_isSolved() async throws {
@@ -143,33 +134,10 @@ extension PunishSessionTests {
         XCTAssertEqual(s.revealRefutationPV().first?.uci, "b1c3")
     }
 
-    /// Build a ChessKit `Move` from a uci string + a position, mirroring
-    /// `EnginePlayoutSession.parseUCI` (see CLAUDE.md's `Square(_:)` gotcha —
-    /// the initialiser is non-failable and silently snaps malformed input to
-    /// `.a1`, so squares are validated before use).
+    /// Build a ChessKit `Move` from a uci string + a position. Delegates to
+    /// `PunishTestFixtures.move` (shared with `PunishProgressTests`).
     private func makeMove(_ uci: String, in position: Position) throws -> Move {
-        guard uci.count >= 4,
-              Self.isAlgebraicSquare(String(uci.prefix(2))),
-              Self.isAlgebraicSquare(String(uci.dropFirst(2).prefix(2)))
-        else { throw TestMoveError.malformedUCI(uci) }
-        let from = Square(String(uci.prefix(2)))
-        let to = Square(String(uci.dropFirst(2).prefix(2)))
-        guard let piece = position.piece(at: from) else {
-            throw TestMoveError.noPieceAtStart(uci)
-        }
-        return Move(result: .move, piece: piece, start: from, end: to)
-    }
-
-    private static func isAlgebraicSquare(_ s: String) -> Bool {
-        guard s.count == 2 else { return false }
-        let file = s.first!
-        let rank = s.last!
-        return ("a"..."h").contains(file) && ("1"..."8").contains(rank)
-    }
-
-    private enum TestMoveError: Error {
-        case malformedUCI(String)
-        case noPieceAtStart(String)
+        try PunishTestFixtures.move(uci, in: position)
     }
 }
 
