@@ -10,6 +10,11 @@ import ChessKit
 /// (see CLAUDE.md's "two concurrent session machines") — `PunishSession`
 /// is a third, simpler sibling with no scripted-reply/oracle machinery,
 /// just `notStarted / waitingForUser / evaluating / solved / showRefutation`.
+///
+/// Controls mirror `DrillView.controlsRow`: a persistent four-button bar
+/// (hint / solution / undo / retry) with the same tints and icons, so
+/// punish feels like the rest of the app. The "answer" the hint pulses
+/// and the solution arrows is the refutation's first move.
 struct PunishDrillView: View {
     let opening: Opening
     let line: Line
@@ -26,10 +31,68 @@ struct PunishDrillView: View {
     /// content for this band" instead of spinning forever.
     @State private var sessionBuildAttempted = false
     @State private var moveAnnotation: MoveAnnotation?
-    /// Whether the user has tapped "show refutation" on the current
-    /// `.showRefutation` state. Reset whenever the session leaves that
-    /// state (retry, or a fresh solve).
-    @State private var revealRefutation = false
+    /// Hint pulses the refutation's source square (partial help).
+    /// Solution draws the refutation arrow (full move). Mutually
+    /// exclusive, exactly like `DrillView`. Both reset whenever the
+    /// session's status changes (a move invalidates them).
+    @State private var hintShown = false
+    @State private var solutionShown = false
+    @State private var showSettingsSheet = false
+    /// The live "play vs engine" tear-off, mirroring `DrillView`'s
+    /// playout sub-mode. `nil` until the user taps "play vs engine";
+    /// reused `engine` above drives it — no second `EngineService`.
+    @State private var playout: EnginePlayoutSession?
+    @State private var playoutHint: EngineMove?
+    /// Which match-management action is awaiting user confirmation.
+    /// `nil` when no modal is up.
+    @State private var pendingConfirmation: PlayoutConfirmation?
+
+    /// Approximate height in points of a single control row — used to
+    /// pad the bottom of the puzzle controls block so the layout keeps
+    /// the same rhythm whether the puzzle row or the playout row is
+    /// showing. Mirrors `DrillView.controlsRowHeight`.
+    private let controlsRowHeight: CGFloat = 60
+
+    /// Mirrors `DrillView.PlayoutConfirmation` exactly — see that type
+    /// for rationale. Duplicated here rather than shared because the
+    /// two views are otherwise independent tear-offs.
+    enum PlayoutConfirmation: Identifiable {
+        case draw, resign, exit
+
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .draw:   return "offer a draw?"
+            case .resign: return "resign the game?"
+            case .exit:   return "exit playout?"
+            }
+        }
+
+        var message: String {
+            switch self {
+            case .draw:   return "stockfish will accept if the position is roughly equal, otherwise the game continues."
+            case .resign: return "stockfish takes the win immediately and this game ends."
+            case .exit:   return "your current game will end."
+            }
+        }
+
+        var confirmLabel: String {
+            switch self {
+            case .draw:   return "offer"
+            case .resign: return "resign"
+            case .exit:   return "exit"
+            }
+        }
+
+        var confirmRole: ButtonRole? {
+            switch self {
+            case .draw:   return nil
+            case .resign: return .destructive
+            case .exit:   return .destructive
+            }
+        }
+    }
 
     private var settings: UserSettings? { settingsList.first }
 
@@ -46,14 +109,18 @@ struct PunishDrillView: View {
                     .frame(maxWidth: .infinity)
 
                 BoardView(
-                    position: s.position,
+                    position: playout?.position ?? s.position,
                     orientation: opening.side,
                     highlights: boardHighlights(for: s),
-                    bestMoveArrow: refutationArrow(for: s),
+                    bestMoveArrow: solutionArrow(for: s),
                     moveAnnotation: moveAnnotation,
                     moveAnnotationDurationMs: settings?.moveQualityBadgeMs ?? 1500,
                     onMove: { move in
-                        Task { await s.submit(move) }
+                        if let p = playout {
+                            Task { await p.submit(move) }
+                        } else {
+                            Task { await s.submit(move) }
+                        }
                     },
                     // Move sounds are armed in `onMoveApplied` and played
                     // here, the instant the piece finishes sliding to its
@@ -63,13 +130,67 @@ struct PunishDrillView: View {
                 .padding(.horizontal)
                 .layoutPriority(1)
 
-                statusBar(for: s)
-                Spacer()
+                if let p = playout {
+                    PlayoutPromptRow(
+                        session: p,
+                        onAcceptEngineResign: { p.acceptEngineResignation() },
+                        onDeclineEngineResign: { p.declineEngineResignation() }
+                    )
+                    // NOTE: DrillView also renders a combined move-list
+                    // row here (drill trail + playout continuation).
+                    // Omitted in this pass — punish has no equivalent
+                    // book trail to prefix, and the move list is polish
+                    // rather than core parity. Revisit if requested.
+                    Spacer()
+                    PlayoutControlsRow(
+                        session: p,
+                        hintShown: $hintShown,
+                        solutionShown: $solutionShown,
+                        onResign: { withAnimation(.easeOut(duration: 0.18)) { pendingConfirmation = .resign } },
+                        onOfferDraw: { withAnimation(.easeOut(duration: 0.18)) { pendingConfirmation = .draw } },
+                        onExitPlayout: { withAnimation(.easeOut(duration: 0.18)) { pendingConfirmation = .exit } }
+                    )
+                    // Lift the control group up by one row-height —
+                    // puzzle mode fills the same slot with playVsEngineRow.
+                    Color.clear.frame(height: controlsRowHeight)
+                    Spacer()
+                } else {
+                    statusBar(for: s)
+                    controlsRow(for: s)
+                    playVsEngineRow(for: s)
+                    Spacer()
+                }
             } else if sessionBuildAttempted {
                 emptyState
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            BrainThinkingIndicator(
+                isThinking: playout?.status == .engineThinking
+            )
+        }
+        .overlay {
+            if let confirmation = pendingConfirmation {
+                ConfirmationModal(
+                    title: confirmation.title,
+                    message: confirmation.message,
+                    confirmLabel: confirmation.confirmLabel,
+                    confirmRole: confirmation.confirmRole,
+                    onConfirm: {
+                        executePendingConfirmation(confirmation)
+                        withAnimation(.easeIn(duration: 0.14)) {
+                            pendingConfirmation = nil
+                        }
+                    },
+                    onCancel: {
+                        withAnimation(.easeIn(duration: 0.14)) {
+                            pendingConfirmation = nil
+                        }
+                    }
+                )
             }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -82,11 +203,36 @@ struct PunishDrillView: View {
                     .truncationMode(.tail)
                     .multilineTextAlignment(.center)
             }
-        }
-        .onChange(of: session?.status) { _, status in
-            if status != .showRefutation {
-                revealRefutation = false
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showSettingsSheet = true } label: {
+                    Image(systemName: "gearshape")
+                }
+                .accessibilityLabel("settings")
             }
+        }
+        .sheet(isPresented: $showSettingsSheet) {
+            SettingsView()
+        }
+        .onChange(of: session?.status) { _, _ in
+            // Any status change (a submitted move, a retry, an undo)
+            // invalidates whatever hint/solution the user had visible —
+            // mirrors `DrillView` clearing hint/solution on every move.
+            hintShown = false
+            solutionShown = false
+        }
+        .onChange(of: playout?.history.count ?? 0) { _, _ in
+            // Mirror DrillView: a new playout move invalidates whatever
+            // hint/solution was visible. User must re-enable to see the
+            // hint for the next position.
+            hintShown = false
+            solutionShown = false
+            refreshPlayoutHintIfNeeded()
+        }
+        .onChange(of: hintShown) { _, _ in
+            refreshPlayoutHintIfNeeded()
+        }
+        .onChange(of: solutionShown) { _, _ in
+            refreshPlayoutHintIfNeeded()
         }
         .task {
             startSession()
@@ -98,7 +244,9 @@ struct PunishDrillView: View {
             // (a fresh Stockfish process) — stop it when the user
             // navigates away so repeated punish drills don't leak
             // engine processes. Mirrors `DrillView`'s explicit
-            // `engineService?.shutdown()` on playout exit.
+            // `engineService?.shutdown()` on playout exit. Shared by
+            // both the puzzle and the playout tear-off, so a single
+            // shutdown covers whichever is active.
             let svc = engine
             Task { await svc.shutdown() }
         }
@@ -126,51 +274,85 @@ struct PunishDrillView: View {
             : "nothing to punish here at this rating band"
     }
 
-    // MARK: - status bar
+    // MARK: - status bar (messaging only — actions live in controlsRow)
 
     @ViewBuilder
     private func statusBar(for s: PunishSession) -> some View {
         Group {
             switch s.status {
             case .notStarted:
-                row(Text("preparing…").font(.callout).foregroundStyle(.secondary))
+                message("preparing…", color: .secondary)
             case .waitingForUser:
-                row(Text("find the punish").font(.callout).foregroundStyle(.primary))
+                message("find the punish", color: .primary)
             case .evaluating:
-                row(
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.small)
-                        Text("checking your move…")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                )
-            case .solved(let quality):
-                solvedRow(for: s, quality: quality)
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("checking your move…")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+            case .solved:
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .foregroundStyle(.green)
+                    Text("solved")
+                        .font(.callout)
+                        .foregroundStyle(.green)
+                    Spacer()
+                }
             case .showRefutation:
-                refutationRow(for: s)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("missed it — here's the punish")
+                        .font(.callout)
+                        .foregroundStyle(Color(red: 0.85, green: 0.35, blue: 0.25))
+                    Text(refutationSAN(for: s))
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(.horizontal)
         .frame(minHeight: 40, alignment: .leading)
     }
 
-    private func row<Content: View>(_ content: Content) -> some View {
+    private func message(_ text: String, color: Color) -> some View {
         HStack {
-            content
+            Text(text).font(.callout).foregroundStyle(color)
             Spacer()
         }
     }
 
-    private func solvedRow(for s: PunishSession, quality: MoveQuality) -> some View {
-        HStack(spacing: 6) {
-            Text("solved")
-                .font(.callout)
-                .foregroundStyle(.green)
-            Image(systemName: "checkmark")
-                .symbolRenderingMode(.monochrome)
-                .foregroundStyle(.green)
-            Spacer()
+    // MARK: - controls row (mirrors DrillView.controlsRow)
+
+    private func controlsRow(for s: PunishSession) -> some View {
+        HStack(spacing: 0) {
+            // Hint: pulse the refutation's source square.
+            Button {
+                hintShown.toggle()
+                if hintShown { solutionShown = false }
+            } label: {
+                Label(hintShown ? "hide hint" : "hint", systemImage: "lightbulb")
+            }
+            .tint(.green)
+            .disabled(!canHint(s))
+            .frame(maxWidth: .infinity)
+
+            // Solution: arrow the full refutation move.
+            Button {
+                solutionShown.toggle()
+                if solutionShown { hintShown = false }
+            } label: {
+                Label(solutionShown ? "hide" : "solution", systemImage: "eye")
+            }
+            .tint(.blue)
+            .disabled(!canSolution(s))
+            .frame(maxWidth: .infinity)
+
+            // Undo: take back a solved punish and try a different move.
             Button {
                 moveAnnotation = nil
                 s.undo()
@@ -178,39 +360,69 @@ struct PunishDrillView: View {
                 Label("undo", systemImage: "arrow.uturn.backward")
             }
             .tint(.orange)
+            .disabled(!canUndo(s))
+            .frame(maxWidth: .infinity)
+
+            // Retry: after a miss, return to the blunder and try again.
+            Button {
+                moveAnnotation = nil
+                s.retry()
+            } label: {
+                Label("retry", systemImage: "arrow.clockwise")
+            }
+            .tint(.red)
+            .disabled(!canRetry(s))
+            .frame(maxWidth: .infinity)
         }
+        .padding(.horizontal)
     }
 
-    private func refutationRow(for s: PunishSession) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("missed it — here's the punish")
-                .font(.callout)
-                .foregroundStyle(Color(red: 0.85, green: 0.35, blue: 0.25))
-            HStack(spacing: 12) {
-                Button {
-                    revealRefutation.toggle()
-                } label: {
-                    Label(revealRefutation ? "hide refutation" : "show refutation",
-                          systemImage: "eye")
-                }
-                .tint(.blue)
+    private func canHint(_ s: PunishSession) -> Bool {
+        s.status == .waitingForUser
+    }
 
-                Button {
-                    revealRefutation = false
-                    s.retry()
-                } label: {
-                    Label("try again", systemImage: "arrow.counterclockwise")
-                }
-                .tint(.orange)
-                Spacer()
+    private func canSolution(_ s: PunishSession) -> Bool {
+        s.status == .waitingForUser || s.status == .showRefutation
+    }
+
+    private func canUndo(_ s: PunishSession) -> Bool {
+        if case .solved = s.status { return true }
+        return false
+    }
+
+    private func canRetry(_ s: PunishSession) -> Bool {
+        s.status == .showRefutation
+    }
+
+    // MARK: - play vs engine row (mirrors DrillView.showLineRow, minus
+    // "show line" — punish has no book line to preview)
+
+    private func playVsEngineRow(for s: PunishSession) -> some View {
+        HStack {
+            Spacer()
+            Button {
+                startPlayout(from: s)
+            } label: {
+                Label("play vs engine", systemImage: "cpu")
             }
-            if revealRefutation {
-                Text(refutationSAN(for: s))
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-            }
+            .tint(.blue)
+            .disabled(!canStartPlayout(s))
+            Spacer()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal)
+        .frame(height: controlsRowHeight)
+    }
+
+    /// "play vs engine" is only enabled once the punish position is
+    /// settled and interactive — either the user hasn't moved yet
+    /// (`.waitingForUser`) or already solved the punish (`.solved`).
+    /// Disabled mid-grade (`.evaluating`), before bootstrap
+    /// (`.notStarted`), and while the refutation is being shown
+    /// (`.showRefutation`) — the user should retry the puzzle first.
+    private func canStartPlayout(_ s: PunishSession) -> Bool {
+        if s.status == .waitingForUser { return true }
+        if case .solved = s.status { return true }
+        return false
     }
 
     // MARK: - session lifecycle
@@ -255,21 +467,184 @@ struct PunishDrillView: View {
         session = s
     }
 
+    // MARK: - play vs engine tear-off (mirrors DrillView's playout)
+
+    /// Tear-off entry to the engine playout, starting from the punish
+    /// session's CURRENT position — the blunder position if the user
+    /// hasn't attempted it yet (`.waitingForUser`), or the post-punish
+    /// position if they already solved it (`.solved`). Reuses the
+    /// punish view's own `engine` — no second `EngineService`.
+    private func startPlayout(from s: PunishSession) {
+        let level = EngineLevel(rawSkill: settings?.engineLevel ?? 10)
+        let newPlayout = EnginePlayoutSession(
+            startingPosition: s.position,
+            userSide: opening.side,
+            level: level,
+            engine: engine
+        )
+        wirePlayoutCallbacks(on: newPlayout)
+        moveAnnotation = nil
+        playout = newPlayout
+        // TODO(punish-persistence, pass 2): snapshot/restore playout state
+        Task { await newPlayout.bootstrap() }
+    }
+
+    /// Shared playout callback wiring, mirrors `DrillView.wirePlayoutCallbacks`:
+    /// arm move sounds through the existing `audio` player, and run the
+    /// same move-quality analysis DrillView does so the badge appears
+    /// during playout. Simplified relative to DrillView's version —
+    /// no `precomputeTask` caching, since punish only spins up one
+    /// playout at a time from a settled position rather than racing a
+    /// background bestmove search while the user is still deciding.
+    private func wirePlayoutCallbacks(on playoutSession: EnginePlayoutSession) {
+        playoutSession.onMoveApplied = { [weak audio] move, pre, post, byUser in
+            let sfx = SoundEffect.forMove(move, pre: pre, post: post, byUser: byUser)
+            // Arm, don't play — the board fires the sound when the
+            // piece-move animation finishes (see onMoveAnimationCompleted).
+            audio?.arm(sfx)
+        }
+        playoutSession.onUserMoveAnalysing = { [engine] move, pre, post in
+            let depth = settings?.moveAnalysisDepth ?? 10
+            let budget = SearchBudget.depth(depth)
+
+            let decision = await engine.bestMove(at: pre, skill: 20, budget: budget)
+            let postEval = await engine.evaluate(at: post, budget: budget)
+            let bestCp = decision?.evaluation?.clampedCp ?? 0
+            let actualCp = -postEval.clampedCp
+            let isWinning = bestCp >= 200
+            let isBrilliant = isBrilliantCandidate(
+                userMove: move, pre: pre, post: post,
+                userSide: opening.side,
+                bestUci: decision?.move.uci,
+                bestEvalCp: bestCp,
+                actualEvalCp: actualCp
+            )
+            let quality = MoveQuality.classify(
+                bestEvalCp: bestCp,
+                actualEvalCp: actualCp,
+                bestEvalIsWinning: isWinning,
+                isBrilliantCandidate: isBrilliant
+            )
+            moveAnnotation = MoveAnnotation(
+                square: move.end,
+                quality: quality,
+                id: Date()
+            )
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+
+    /// Run the action the user just confirmed via the modal. Uses
+    /// `EnginePlayoutSession`'s real draw/resign method names.
+    private func executePendingConfirmation(_ kind: PlayoutConfirmation) {
+        guard let p = playout else { return }
+        switch kind {
+        case .draw:
+            Task { await p.offerDraw() }
+        case .resign:
+            p.resign()
+        case .exit:
+            exitPlayout()
+        }
+    }
+
+    /// Tear back down to the puzzle. The underlying `PunishSession` was
+    /// never touched by the playout, so the puzzle resumes exactly
+    /// where it was torn off.
+    private func exitPlayout() {
+        // TODO(punish-persistence, pass 2): snapshot/restore playout state
+        playout = nil
+        playoutHint = nil
+        moveAnnotation = nil
+    }
+
+    /// Asks stockfish at full strength for its preferred move in the
+    /// current playout position and stores it for highlight rendering.
+    /// Clears the cached hint when neither toggle is on, so stale
+    /// highlights don't leak across positions. Mirrors
+    /// `DrillView.refreshPlayoutHintIfNeeded`.
+    private func refreshPlayoutHintIfNeeded() {
+        guard let p = playout, hintShown || solutionShown else {
+            playoutHint = nil
+            return
+        }
+        // hints only make sense while the user is on the clock — not
+        // mid-engine-think, not at game end, not while a draw modal is up.
+        guard p.status == .waitingForUser else {
+            playoutHint = nil
+            return
+        }
+        let pos = p.position
+        Task {
+            let decision = await engine.bestMove(
+                at: pos,
+                skill: 20,
+                budget: .depth(12)
+            )
+            // discard the result if the position changed underneath
+            // (user moved, or playout was exited) — a fresh refresh
+            // task is already in flight for the new position.
+            guard let current = playout, current.position == pos else {
+                return
+            }
+            playoutHint = decision?.move
+        }
+    }
+
     // MARK: - board dressing
 
     private func boardHighlights(for s: PunishSession) -> [Square: Set<HighlightKind>] {
         var map: [Square: Set<HighlightKind>] = [:]
-        if let last = s.history.last {
+
+        // Last move highlight follows whichever board is shown.
+        if let p = playout, let last = p.history.last {
             map[last.start, default: []].insert(.lastMove)
             map[last.end, default: []].insert(.lastMove)
+        } else if let last = s.history.last {
+            map[last.start, default: []].insert(.lastMove)
+            map[last.end, default: []].insert(.lastMove)
+        }
+
+        if playout != nil {
+            // Playout hint comes from stockfish at full strength: hint
+            // pulses the source square; solution draws an arrow
+            // (handled by `solutionArrow(for:)`) so no static square
+            // tints here. The puzzle's own refutation hint/arrow must
+            // NOT render while playout is active.
+            if hintShown, !solutionShown,
+               let uci = playoutHint?.uci,
+               let parsed = parseUci(uci) {
+                map[parsed.from, default: []].insert(.hintFromPulse)
+            }
+        } else {
+            // Hint = pulse the refutation's source square (solution off).
+            // Same pulse-vs-arrow split as `DrillView`.
+            if hintShown, !solutionShown, s.status == .waitingForUser,
+               let first = s.revealRefutationPV().first,
+               let parsed = parseUci(first.uci) {
+                map[parsed.from, default: []].insert(.hintFromPulse)
+            }
         }
         return map
     }
 
-    /// Arrow for the first move of the refutation PV — shown only once
-    /// the user has toggled "show refutation" on a missed punish.
-    private func refutationArrow(for s: PunishSession) -> BoardView.BestMoveArrow? {
-        guard s.status == .showRefutation, revealRefutation,
+    /// Arrow for the first move of the refutation PV (puzzle mode) or
+    /// the live stockfish best move (playout mode). Puzzle mode shows
+    /// it when the solution toggle is on, OR automatically once the
+    /// punish has been missed (`.showRefutation`) — the punish analogue
+    /// of `DrillView` auto-drawing the book move on `.mistake`. Gated
+    /// on `playout == nil` so the puzzle's refutation arrow never
+    /// renders while a playout is active.
+    private func solutionArrow(for s: PunishSession) -> BoardView.BestMoveArrow? {
+        if playout != nil {
+            guard solutionShown,
+                  let uci = playoutHint?.uci,
+                  let parsed = parseUci(uci) else { return nil }
+            return BoardView.BestMoveArrow(from: parsed.from, to: parsed.to)
+        }
+        let show = s.status == .showRefutation
+            || (solutionShown && s.status == .waitingForUser)
+        guard show,
               let first = s.revealRefutationPV().first,
               let parsed = parseUci(first.uci) else { return nil }
         return BoardView.BestMoveArrow(from: parsed.from, to: parsed.to)
