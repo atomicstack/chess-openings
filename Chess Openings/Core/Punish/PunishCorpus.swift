@@ -7,9 +7,12 @@ import Foundation
 // hop crashes (swift_task_deinitOnExecutorImpl heap corruption). All stored state is
 // immutable + Sendable, so the corpus is safe to share across actors.
 nonisolated final class PunishCorpus: Sendable {
-    struct Move: Codable, Hashable { let san: String; let uci: String }
-    struct Refutation: Codable { let pv: [Move]; let evalAfterCp: Int; let mateIn: Int? }
-    struct Blunder: Codable {
+    // All nested types are explicitly Sendable so the `Sendable` conformance on
+    // the class is robust (immutable value types; explicit conformance survives a
+    // future `public` modifier, which would otherwise drop implicit synthesis).
+    struct Move: Codable, Hashable, Sendable { let san: String; let uci: String }
+    struct Refutation: Codable, Sendable { let pv: [Move]; let evalAfterCp: Int; let mateIn: Int? }
+    struct Blunder: Codable, Sendable {
         let move: Move
         let evalDropCp: Int
         let bands: [String]
@@ -18,12 +21,14 @@ nonisolated final class PunishCorpus: Sendable {
         // `plausibility` is present in the JSON but unused at runtime; omitting
         // it from the struct makes JSONDecoder ignore it.
     }
-    struct PositionEntry: Codable {
+    struct PositionEntry: Codable, Sendable {
         let opponentSide: String
         let bookMove: Move
         let blunders: [Blunder]
     }
-    struct Provenance: Codable {
+    // Decodes only the runtime-relevant provenance fields; extra keys in the
+    // JSON (maiaNets, lichessBuckets) are intentionally ignored (YAGNI).
+    struct Provenance: Codable, Sendable {
         let stockfish: String
         let depth: Int
         let multipv: Int
