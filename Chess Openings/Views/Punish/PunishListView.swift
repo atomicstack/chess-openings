@@ -87,8 +87,7 @@ struct PunishListView: View {
         case .drill(let openingId, let lineId):
             if let opening = openings.first(where: { $0.id == openingId }),
                let line = opening.lines.first(where: { $0.id == lineId }) {
-                // TODO(Task 12): replace placeholder with PunishDrillView(opening: opening, line: line)
-                Text("punish: \(line.name)")
+                PunishDrillView(opening: opening, line: line)
             } else {
                 Text("line not found").foregroundStyle(.red)
             }
