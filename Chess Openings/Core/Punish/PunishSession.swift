@@ -232,6 +232,37 @@ final class PunishSession {
         }
     }
 
+    /// Returns from `.showRefutation` to `.waitingForUser` at the blunder
+    /// position so the user can try the punish again. No board mutation is
+    /// needed: `submit`'s losing path never records the rejected move, so
+    /// `position` is already the blunder position with
+    /// `position.sideToMove == userSide` (see CLAUDE.md's "Never let the
+    /// user control the wrong side").
+    func retry() {
+        guard status == .showRefutation else { return }
+        status = .waitingForUser
+    }
+
+    /// Pops the user's punishing move back off `.solved`, returning to the
+    /// blunder position at `.waitingForUser`. No-op unless the session is
+    /// currently `.solved` and the most recent history entry is the user's
+    /// (it always is on this path, but the guard keeps the invariant
+    /// explicit rather than assumed).
+    ///
+    /// Invariant (CLAUDE.md's "Never let the user control the wrong side"):
+    /// the only move ever popped here is the user's own punishing move, so
+    /// unwinding to `preMovePositions.last` — the blunder position, which
+    /// `bootstrap()` already established has `sideToMove == userSide` —
+    /// always lands back on the user's turn, never the opponent's.
+    func undo() {
+        guard case .solved = status else { return }
+        guard let lastIsUser = historyByUser.last, lastIsUser else { return }
+        history.removeLast()
+        historyByUser.removeLast()
+        position = preMovePositions.removeLast()
+        status = .waitingForUser
+    }
+
     /// Rebuild a `Board` at the session's current position by replaying
     /// `history` from the standard starting position (mirrors
     /// `DrillSession.rebuildBoardFromHistory` / `EnginePlayoutSession.

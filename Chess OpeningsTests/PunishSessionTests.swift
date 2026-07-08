@@ -172,3 +172,68 @@ extension PunishSessionTests {
         case noPieceAtStart(String)
     }
 }
+
+// MARK: - Task 8: retry + undo
+
+extension PunishSessionTests {
+    // Regression: CLAUDE.md "Never let the user control the wrong side" —
+    // retry() must return to the blunder position with the user on the
+    // clock, not flip control to the opponent.
+    func test_retry_returnsToUserToMove() async throws {
+        let fake = FakeEngineService()
+        fake.scriptedEvaluations = [.cp(20)]   // not winning -> showRefutation
+        let s = try await session(engine: fake)
+        await s.submit(try makeMove("a2a3", in: s.position))
+        XCTAssertEqual(s.status, .showRefutation)
+        s.retry()
+        XCTAssertEqual(s.status, .waitingForUser)
+        XCTAssertEqual(s.position.sideToMove, .white)   // userSide
+    }
+
+    func test_retry_isNoop_whenNotShowingRefutation() async throws {
+        let fake = FakeEngineService()
+        let s = try await session(engine: fake)
+        XCTAssertEqual(s.status, .waitingForUser)
+        s.retry()
+        XCTAssertEqual(s.status, .waitingForUser)
+    }
+
+    // Regression: CLAUDE.md "Never let the user control the wrong side" —
+    // undo() must pop exactly the user's punishing move and land back on
+    // the blunder position with the user (never the opponent) to move.
+    func test_undo_afterSolve_landsOnUserToMove() async throws {
+        let fake = FakeEngineService()
+        fake.scriptedEvaluations = [.cp(-180)]   // winning -> solved
+        let s = try await session(engine: fake)
+        await s.submit(try makeMove("b1c3", in: s.position))
+        guard case .solved = s.status else { return XCTFail("expected solved, got \(s.status)") }
+        s.undo()
+        XCTAssertEqual(s.status, .waitingForUser)
+        XCTAssertEqual(s.position.sideToMove, .white)   // MUST be userSide, never opponent
+        XCTAssertEqual(s.history.count, 4)              // just the lead-up + blunder remain
+        XCTAssertEqual(s.historyByUser, [true, false, true, false])
+    }
+
+    func test_undo_isNoop_whenNotSolved() async throws {
+        let fake = FakeEngineService()
+        let s = try await session(engine: fake)
+        XCTAssertEqual(s.status, .waitingForUser)
+        let historyCountBefore = s.history.count
+        s.undo()
+        XCTAssertEqual(s.status, .waitingForUser)
+        XCTAssertEqual(s.history.count, historyCountBefore)
+    }
+}
+
+// MARK: - Task 7 minor: cp() mate scaling
+
+extension PunishSessionTests {
+    func test_cp_scalesMateScoresOntoCpScale() {
+        // n >= 0 (mate for the side to move) -> mateScale - n.
+        XCTAssertEqual(PunishSession.cp(.mate(in: 3)), 99_997)
+        // n < 0 (mate against the side to move) -> -mateScale - n.
+        XCTAssertEqual(PunishSession.cp(.mate(in: -2)), -99_998)
+        // plain cp scores pass through unchanged.
+        XCTAssertEqual(PunishSession.cp(.cp(42)), 42)
+    }
+}
