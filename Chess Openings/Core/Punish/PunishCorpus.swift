@@ -53,3 +53,21 @@ nonisolated final class PunishCorpus: Sendable {
         self.init(version: dto.version, provenance: dto.provenance, positions: dto.positions)
     }
 }
+
+nonisolated extension PunishCorpus {
+    /// Drops the halfmove-clock + fullmove-number fields (the corpus key form).
+    static func normalizeFEN(_ fen: String) -> String {
+        let f = fen.split(separator: " ")
+        guard f.count >= 4 else { return fen }
+        return f.prefix(4).joined(separator: " ")
+    }
+
+    func entry(forRawFEN fen: String) -> PositionEntry? {
+        positions[Self.normalizeFEN(fen)]
+    }
+
+    func blunders(atRawFEN fen: String, band: RatingBand) -> [Blunder] {
+        guard let e = entry(forRawFEN: fen) else { return [] }
+        return e.blunders.filter { $0.bands.contains(band.rawValue) }
+    }
+}
