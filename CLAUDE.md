@@ -51,6 +51,20 @@ and use the `id:` value from that line. Cache it for the session — it does not
 - **SPM packages DO require `.pbxproj` edits.** The existing `chesskit-swift` block at the bottom of `project.pbxproj` is the template — six touch points (XCRemoteSwiftPackageReference, XCSwiftPackageProductDependency, PBXBuildFile, Frameworks build phase, target's packageProductDependencies, project's packageReferences) all need a fresh 24-hex-char UUID. `chesskit-engine` was added this way; mirror it.
 - **NNUE files (~74 MB total)** live in `Chess Openings/Resources/Stockfish/` and are checked into git. `EngineService.bundledNNUEPath` looks them up at the **bundle root** (no `inDirectory:` arg) because the sync-root-groups feature flattens them.
 
+## Default MainActor isolation — plain data classes MUST be `nonisolated`
+
+The project builds with `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` and `SWIFT_APPROACHABLE_CONCURRENCY = YES` (see `project.pbxproj`). **Every unmarked `final class`/`struct`/global function is implicitly `@MainActor`-isolated** — including a class's `deinit`, which becomes an *isolated deinit*.
+
+The trap: a plain read-only data/DTO class (a corpus, a decoded config, a cache) looks harmless, but if it is created, read, or **freed off the main actor** — e.g. from a non-`@MainActor` XCTest method, or a background engine-eval task — the isolated deinit performs an executor hop via `swift_task_deinitOnExecutorImpl`, which crashes with a heap-corruption `SIGABRT` (`___BUG_IN_CLIENT_OF_LIBMALLOC_POINTER_BEING_FREED_WAS_NOT_ALLOCATED`). The crash is **in `__deallocating_deinit`, not at the use site**, and each crash spawns a user-facing `.ips` crash notification — so a crashing test run spams the user.
+
+Symptoms you'll actually see: an XCTest fails at `0.000 seconds` with `Simulator device failed to launch` / `FBProcessExit Code=64` (the test *host app* aborts on the first deinit), while unrelated suites pass on the same simulator. A `make clean` does NOT fix it — it is not a stale build.
+
+**Rules:**
+- Any type that is pure immutable data and may be touched off the main actor → declare it `nonisolated final class Foo: Sendable` (all stored props `let` + Sendable). This gives it a plain deinit.
+- Mark data-only unit-test classes `@MainActor` only when the type under test genuinely must stay MainActor-isolated (e.g. `@Observable @MainActor` session types — `PunishSessionTests` does this). For plain data, prefer `nonisolated` on the type over `@MainActor` on the test.
+- Related warning from the same setting: `main actor-isolated conformance of X to Equatable cannot be used in nonisolated context` (e.g. `MoveQuality`). If you compare such a type in a test, the test class must be `@MainActor`.
+- Regression reference: `PunishCorpus` shipped this crash once (fix commit made it `nonisolated ... : Sendable`). If you add a new decoded-resource/data class, make it `nonisolated` from the start.
+
 ## High-level architecture
 
 SwiftUI + SwiftData iOS app, single binary, single scheme. ChessKit (chess-rules) and ChessKitEngine (Stockfish UCI wrapper) are the only third-party deps.
