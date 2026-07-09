@@ -75,6 +75,28 @@ func TestLoad_StockfishVersionDefaultsEmpty(t *testing.T) {
 	}
 }
 
+func TestLoad_MinRewardCpDefaults250(t *testing.T) {
+	c := Default()
+	if c.MinRewardCp != 250 {
+		t.Errorf("minRewardCp default = %d, want 250", c.MinRewardCp)
+	}
+}
+
+func TestLoad_MinRewardCpFromJSON(t *testing.T) {
+	dir := t.TempDir()
+	p := dir + "/c.json"
+	if err := writeFile(p, `{"minRewardCp": 400}`); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(Flags{}, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.MinRewardCp != 400 {
+		t.Errorf("minRewardCp from json: got %d, want 400", c.MinRewardCp)
+	}
+}
+
 func TestLoad_StockfishVersionFromJSON(t *testing.T) {
 	dir := t.TempDir()
 	p := dir + "/c.json"

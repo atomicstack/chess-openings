@@ -183,9 +183,22 @@ func processSlot(ctx context.Context, cfg config.Config, dep Deps, sl seed.Slot)
 		if err != nil {
 			return nil, fmt.Errorf("apply candidate %s: %w", c.MoveUCI, err)
 		}
+		// TODO(v2): emit candidates in the main pipeline too — today only
+		// cmd/reprocess-corpus computes the cached top-multiPV candidate
+		// replies; a full regen here still ships blunders with an empty
+		// candidates array.
 		ref, err := dep.Sev.Refute(ctx, postFEN)
 		if err != nil {
 			return nil, fmt.Errorf("refute %s: %w", c.MoveUCI, err)
+		}
+		refutation := toRefutation(postFEN, ref)
+		if !selection.PassesRewardFilter(refutation.EvalAfterCp, refutation.MateIn, cfg) {
+			// Boring blunder: the user's best punish doesn't win enough (and
+			// isn't a forced mate) to be worth drilling. Same reward filter
+			// cmd/reprocess-corpus applies, kept consistent here so a future
+			// full regen doesn't need a second reprocess pass just to drop
+			// these.
+			continue
 		}
 		san, err := chessx.SANForUCI(sl.RawFEN, c.MoveUCI)
 		if err != nil {
@@ -198,9 +211,14 @@ func processSlot(ctx context.Context, cfg config.Config, dep Deps, sl seed.Slot)
 			EvalDropCp: c.EvalDropCp,
 			Bands:      c.Bands,
 			Plaus:      meta[c.MoveUCI],
-			Refutation: toRefutation(postFEN, ref),
+			Refutation: refutation,
 			Lines:      []string{sl.LineKey},
 		})
+	}
+	if len(blunders) == 0 {
+		// Every candidate that survived selection.Select failed the reward
+		// filter — the position contributes nothing to the corpus.
+		return nil, nil
 	}
 
 	return &corpus.PositionEntry{

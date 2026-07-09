@@ -198,3 +198,97 @@ func TestMarshal_JSONShapeAndNullability(t *testing.T) {
 		}
 	}
 }
+
+// TestMarshal_CandidatesArrayNotNull is a v2 schema regression test: a
+// Blunder with a nil/empty Candidates slice must still render "candidates":
+// [] (never null) — same discipline as bands/lines/pv.
+func TestMarshal_CandidatesArrayNotNull(t *testing.T) {
+	b := NewBuilder()
+	b.Add(PositionEntry{
+		NormFEN:      "pos1",
+		OpponentSide: "black",
+		BookMove:     Move{SAN: "e4", UCI: "e2e4"},
+		Blunders: []Blunder{
+			{Move: Move{SAN: "a6", UCI: "a7a6"}}, // Candidates deliberately left nil
+		},
+	})
+	out, err := Marshal(b.Build())
+	if err != nil {
+		t.Fatalf("marshal failed: %v", err)
+	}
+	if !strings.Contains(string(out), `"candidates": []`) {
+		t.Errorf("expected candidates to render as [], got:\n%s", out)
+	}
+
+	var decoded struct {
+		Positions map[string]struct {
+			Blunders []struct {
+				Candidates []Candidate `json:"candidates"`
+			} `json:"blunders"`
+		} `json:"positions"`
+	}
+	if err := json.Unmarshal(out, &decoded); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+	cands := decoded.Positions["pos1"].Blunders[0].Candidates
+	if cands == nil {
+		t.Error("candidates decoded as nil, want a non-nil empty slice")
+	}
+	if len(cands) != 0 {
+		t.Errorf("expected empty candidates, got %v", cands)
+	}
+}
+
+// TestMarshal_CandidatesRoundTripWithMateAndNull is a v2 schema regression
+// test: a populated Candidates slice round-trips through Marshal with
+// mateIn: null for a non-mate candidate and an int for a mate candidate, and
+// preserves best-first order (candidates must never be sorted).
+func TestMarshal_CandidatesRoundTripWithMateAndNull(t *testing.T) {
+	mateIn := 2
+	b := NewBuilder()
+	b.Add(PositionEntry{
+		NormFEN:      "pos1",
+		OpponentSide: "black",
+		BookMove:     Move{SAN: "e4", UCI: "e2e4"},
+		Blunders: []Blunder{
+			{
+				Move: Move{SAN: "a6", UCI: "a7a6"},
+				Candidates: []Candidate{
+					{SAN: "Qh5", UCI: "d1h5", EvalCp: 900},
+					{SAN: "Nxh6", UCI: "g8h6", EvalCp: 498, MateIn: &mateIn},
+				},
+			},
+		},
+	})
+	out, err := Marshal(b.Build())
+	if err != nil {
+		t.Fatalf("marshal failed: %v", err)
+	}
+	if !strings.Contains(string(out), `"mateIn": null`) {
+		t.Errorf("expected non-mate candidate's mateIn to serialize as null, got:\n%s", out)
+	}
+	if !strings.Contains(string(out), `"mateIn": 2`) {
+		t.Errorf("expected mate candidate's mateIn to serialize as the number 2, got:\n%s", out)
+	}
+
+	var decoded struct {
+		Positions map[string]struct {
+			Blunders []struct {
+				Candidates []Candidate `json:"candidates"`
+			} `json:"blunders"`
+		} `json:"positions"`
+	}
+	if err := json.Unmarshal(out, &decoded); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+	cands := decoded.Positions["pos1"].Blunders[0].Candidates
+	if len(cands) != 2 {
+		t.Fatalf("expected 2 candidates, got %d", len(cands))
+	}
+	if cands[0].UCI != "d1h5" || cands[0].SAN != "Qh5" || cands[0].MateIn != nil {
+		t.Errorf("candidate 0 = %+v, want uci d1h5, san Qh5, mateIn nil", cands[0])
+	}
+	if cands[1].UCI != "g8h6" || cands[1].SAN != "Nxh6" || cands[1].MateIn == nil || *cands[1].MateIn != 2 {
+		t.Errorf("candidate 1 = %+v, want uci g8h6, san Nxh6, mateIn 2", cands[1])
+	}
+}

@@ -64,3 +64,19 @@ func Select(in []Raw, cfg config.Config) []Candidate {
 	}
 	return cands
 }
+
+// PassesRewardFilter reports whether a blunder's refutation rewards the user
+// enough to keep the blunder: either it hands the user a positive mate, or
+// evalAfterCp (the eval, user POV, after the refutation) is at least
+// cfg.MinRewardCp centipawns. A blunder that fails this is "boring" — the
+// opponent erred, but not badly enough to be worth drilling.
+//
+// mateIn mirrors corpus.Refutation.MateIn's convention: nil means no forced
+// mate, positive means the user mates in that many moves, negative means the
+// user gets mated — only a positive mate bypasses the cp threshold.
+func PassesRewardFilter(evalAfterCp int, mateIn *int, cfg config.Config) bool {
+	if mateIn != nil && *mateIn > 0 {
+		return true
+	}
+	return evalAfterCp >= cfg.MinRewardCp
+}

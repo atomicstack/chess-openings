@@ -17,6 +17,21 @@ type Refutation struct {
 	MateIn      *int   `json:"mateIn"`
 }
 
+// Candidate is one of Stockfish's top-multiPV replies at the position
+// immediately after a blunder (i.e. the position where the USER is to move).
+// Cached at corpus-build time so the iOS app can grade any user move by
+// table lookup, with zero live engine calls. Order is meaningful — best-first,
+// matching Stockfish's multipv ranking — and must never be re-sorted.
+type Candidate struct {
+	SAN    string `json:"san"`
+	UCI    string `json:"uci"`
+	EvalCp int    `json:"evalCp"`
+	// MateIn is the only nullable field on a candidate: nil means "not a
+	// mate", a positive value means the user mates in that many moves, a
+	// negative value means the user gets mated in that many.
+	MateIn *int `json:"mateIn"`
+}
+
 type Blunder struct {
 	Move       Move                          `json:"move"`
 	EvalDropCp int                           `json:"evalDropCp"`
@@ -24,6 +39,7 @@ type Blunder struct {
 	Plaus      map[string]map[string]float64 `json:"plausibility"`
 	Refutation Refutation                    `json:"refutation"`
 	Lines      []string                      `json:"lines"`
+	Candidates []Candidate                   `json:"candidates"`
 }
 
 type Position struct {
@@ -197,5 +213,8 @@ func normalizeBlunder(bl Blunder) Blunder {
 	}
 	// PV is a move sequence — order is meaningful, never sorted.
 	bl.Refutation.PV = copySlice(bl.Refutation.PV)
+	// Candidates is best-first (Stockfish multipv order) — order is
+	// meaningful, never sorted.
+	bl.Candidates = copySlice(bl.Candidates)
 	return bl
 }

@@ -33,6 +33,11 @@ type Config struct {
 	WinThresholdCp         int `json:"winThresholdCp"`
 	MaxBlundersPerPosition int `json:"maxBlundersPerPosition"`
 
+	// reward filter (v2): a blunder is only worth keeping if the user's best
+	// punish leaves them clearly ahead — either a positive mate, or an eval
+	// after the refutation of at least MinRewardCp centipawns.
+	MinRewardCp int `json:"minRewardCp"`
+
 	// plausibility
 	MinLichessGames int     `json:"minLichessGames"` // fallback threshold to trust lichess over maia
 	MinPlausibility float64 `json:"minPlausibility"` // drop candidates below this blended prob
@@ -58,6 +63,7 @@ func Default() Config {
 		MaxEvalDropCp:          900,
 		WinThresholdCp:         150,
 		MaxBlundersPerPosition: 5,
+		MinRewardCp:            250,
 		MinLichessGames:        50,
 		MinPlausibility:        0.02,
 	}

@@ -95,3 +95,51 @@ func TestSelect_MultiBandDeterministicOrder(t *testing.T) {
 		t.Errorf("plaus should be 0.3 (max qualifying), got %f", got[0].Plaus)
 	}
 }
+
+// TestPassesRewardFilter_DropsSubThreshold: a non-mate refutation below
+// MinRewardCp is a "boring" blunder — the opponent erred but not badly
+// enough to be worth drilling — and must be dropped.
+func TestPassesRewardFilter_DropsSubThreshold(t *testing.T) {
+	c := cfg()
+	c.MinRewardCp = 250
+	if PassesRewardFilter(100, nil, c) {
+		t.Error("100cp non-mate refutation below the 250cp threshold should be dropped")
+	}
+}
+
+// TestPassesRewardFilter_KeepsAtOrAboveThreshold: the gate is inclusive at
+// the boundary (>=, not >).
+func TestPassesRewardFilter_KeepsAtOrAboveThreshold(t *testing.T) {
+	c := cfg()
+	c.MinRewardCp = 250
+	if !PassesRewardFilter(250, nil, c) {
+		t.Error("250cp (== threshold) should pass the reward filter")
+	}
+	if !PassesRewardFilter(900, nil, c) {
+		t.Error("900cp (above threshold) should pass the reward filter")
+	}
+}
+
+// TestPassesRewardFilter_KeepsPositiveMateRegardlessOfCp: a forced mate for
+// the user bypasses the cp threshold entirely, same bonus-content logic as
+// Select's LeadsToMate bypass of MaxEvalDropCp.
+func TestPassesRewardFilter_KeepsPositiveMateRegardlessOfCp(t *testing.T) {
+	c := cfg()
+	c.MinRewardCp = 250
+	mate := 3
+	if !PassesRewardFilter(50, &mate, c) {
+		t.Error("a positive mate should pass the reward filter regardless of cp")
+	}
+}
+
+// TestPassesRewardFilter_DropsNegativeMateBelowThreshold: a negative mateIn
+// (the USER gets mated) is not a positive mate, so it must not bypass the cp
+// gate.
+func TestPassesRewardFilter_DropsNegativeMateBelowThreshold(t *testing.T) {
+	c := cfg()
+	c.MinRewardCp = 250
+	mate := -2
+	if PassesRewardFilter(50, &mate, c) {
+		t.Error("a negative mateIn (user gets mated) with low cp should be dropped")
+	}
+}

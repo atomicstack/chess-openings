@@ -237,6 +237,44 @@ func TestToRefutation_EmitsKingToRookCastle(t *testing.T) {
 	}
 }
 
+// fakeSevBoringRefutation is like fakeSev but its Refute reports an
+// EvalAfterCp (100) below the default MinRewardCp threshold (250) and no
+// mate — exercising the reward filter's pipeline-level wiring
+// (selection.PassesRewardFilter called from processSlot), not just its
+// isolated unit tests in internal/selection.
+type fakeSevBoringRefutation struct{ fakeSev }
+
+func (fakeSevBoringRefutation) Refute(_ context.Context, _ string) (stockfish.Refutation, error) {
+	return stockfish.Refutation{PV: []string{"d1h5"}, EvalAfterCp: 100}, nil
+}
+
+// TestRun_RewardFilterDropsBoringBlunder proves processSlot applies the same
+// reward filter cmd/reprocess-corpus does: a blunder whose refutation doesn't
+// win enough (and isn't a forced mate) must not survive into the corpus, even
+// though it otherwise passes severity + plausibility gating.
+func TestRun_RewardFilterDropsBoringBlunder(t *testing.T) {
+	cfg := config.Default()
+	cfg.OpeningsJSONPath = "testdata/mini-openings.json"
+	cfg.Workers = 2
+	cfg.MinEvalDropCp = 150
+	// cfg.MinRewardCp stays at the default (250); the fake's refutation
+	// (100cp, no mate) must fail it.
+
+	c, err := Run(context.Background(), cfg, Deps{
+		Sev: fakeSevBoringRefutation{}, Plaus: fakePlaus{}, Progress: progress.New(discard{}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pos := range c.Positions {
+		for _, bl := range pos.Blunders {
+			if bl.Move.UCI == "e8e7" {
+				t.Errorf("expected e8e7 to be dropped by the reward filter (refutation 100cp < MinRewardCp 250), but found it in the corpus")
+			}
+		}
+	}
+}
+
 func equalStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
