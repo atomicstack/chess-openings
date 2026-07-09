@@ -18,6 +18,7 @@ import (
 
 	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/config"
 	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/corpus"
+	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/progress"
 )
 
 func main() {
@@ -59,11 +60,11 @@ func run() int {
 	}
 	defer eng.Close()
 
-	rp := &reprocessor{eng: eng, depth: cfg.StockfishDepth, multiPV: cfg.MultiPV, cfg: cfg}
-	s := rp.Process(ctx, &c)
+	rp := &reprocessor{eng: eng, depth: cfg.StockfishDepth, multiPV: cfg.MultiPV, cfg: cfg, progress: progress.New(os.Stderr)}
+	s, procErr := rp.Process(ctx, &c)
 	fmt.Fprintf(os.Stderr,
-		"positions in=%d out=%d; blunders kept=%d dropped=%d; candidates total=%d; refutation mismatches=%d\n",
-		s.PositionsIn, s.PositionsOut, s.BlundersKept, s.BlundersDropped, s.CandidatesTotal, s.RefutationMismatches)
+		"positions in=%d out=%d; blunders kept=%d dropped=%d (empty-candidate drops=%d); candidates total=%d; refutation mismatches=%d\n",
+		s.PositionsIn, s.PositionsOut, s.BlundersKept, s.BlundersDropped, s.EmptyCandidateDrops, s.CandidatesTotal, s.RefutationMismatches)
 
 	c.Version = 2
 	body, err := corpus.Marshal(c)
@@ -71,12 +72,38 @@ func run() int {
 		fmt.Fprintf(os.Stderr, "marshal error: %v\n", err)
 		return 1
 	}
-	if err := writeAtomic(*out, body); err != nil {
+
+	// A non-nil procErr means the single-engine serial walk was aborted
+	// partway through (dead/crashed engine or a ctrl-c/deadline
+	// cancellation) — see reprocessor.Process's doc comment. Never let that
+	// silently overwrite a good prior corpus at *out with a truncated one;
+	// write the partial result to a clearly-marked sibling file instead so
+	// an unattended overnight run leaves a diagnostic trace, and exit
+	// non-zero so any wrapping script (or the operator) notices.
+	writePath, exitCode := outputForResult(*out, procErr)
+	if err := writeAtomic(writePath, body); err != nil {
 		fmt.Fprintf(os.Stderr, "write error: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(os.Stderr, "wrote %s (%d positions)\n", *out, len(c.Positions))
-	return 0
+	if procErr != nil {
+		fmt.Fprintf(os.Stderr, "run aborted: %v\n", procErr)
+		fmt.Fprintf(os.Stderr, "wrote PARTIAL corpus to %s (did NOT overwrite %s); exiting non-zero\n", writePath, *out)
+		return exitCode
+	}
+	fmt.Fprintf(os.Stderr, "wrote %s (%d positions)\n", writePath, len(c.Positions))
+	return exitCode
+}
+
+// outputForResult decides where the reprocessed corpus body should be
+// written and what exit code the process should use, based on whether
+// Process completed cleanly. Split out from run() as a small pure function
+// so this decision (the core of the CRITICAL fix: never clobber *out on an
+// incomplete run) is unit-testable without booting a real engine.
+func outputForResult(out string, procErr error) (path string, exitCode int) {
+	if procErr != nil {
+		return out + ".partial", 1
+	}
+	return out, 0
 }
 
 // loadCorpus reads and decodes a corpus.Corpus from path. corpus.Corpus's own

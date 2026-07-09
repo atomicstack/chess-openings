@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/chessx"
@@ -75,7 +76,13 @@ func TestProcessBlunder_CandidatesBestFirstAndMatchRefutation(t *testing.T) {
 	cfg := testCfg()
 	rp := &reprocessor{eng: f, depth: cfg.StockfishDepth, multiPV: cfg.MultiPV, cfg: cfg}
 
-	got, keep, mismatch := rp.processBlunder(context.Background(), keyFEN, bl)
+	got, keep, mismatch, emptyCandidates, fatal := rp.processBlunder(context.Background(), keyFEN, bl)
+	if fatal != nil {
+		t.Fatalf("unexpected fatal error: %v", fatal)
+	}
+	if emptyCandidates {
+		t.Error("unexpected emptyCandidates=true")
+	}
 	if !keep {
 		t.Fatal("expected blunder to be kept (500cp refutation >= 250 threshold)")
 	}
@@ -136,7 +143,10 @@ func TestProcessBlunder_CandidateCastlingConversion(t *testing.T) {
 	cfg := testCfg()
 	rp := &reprocessor{eng: f, depth: cfg.StockfishDepth, multiPV: cfg.MultiPV, cfg: cfg}
 
-	got, keep, _ := rp.processBlunder(context.Background(), keyFEN, bl)
+	got, keep, _, _, fatal := rp.processBlunder(context.Background(), keyFEN, bl)
+	if fatal != nil {
+		t.Fatalf("unexpected fatal error: %v", fatal)
+	}
 	if !keep {
 		t.Fatal("expected blunder kept (300cp >= 250 threshold)")
 	}
@@ -172,7 +182,10 @@ func TestProcessBlunder_RefutationMismatchDetected(t *testing.T) {
 	cfg := testCfg()
 	rp := &reprocessor{eng: f, depth: cfg.StockfishDepth, multiPV: cfg.MultiPV, cfg: cfg}
 
-	_, keep, mismatch := rp.processBlunder(context.Background(), keyFEN, bl)
+	_, keep, mismatch, _, fatal := rp.processBlunder(context.Background(), keyFEN, bl)
+	if fatal != nil {
+		t.Fatalf("unexpected fatal error: %v", fatal)
+	}
 	if !keep {
 		t.Fatal("expected blunder kept")
 	}
@@ -196,7 +209,10 @@ func TestProcessBlunder_DropsBelowRewardThresholdNonMate(t *testing.T) {
 	f := uci.NewFake() // deliberately no script entries
 	rp := &reprocessor{eng: f, depth: cfg.StockfishDepth, multiPV: cfg.MultiPV, cfg: cfg}
 
-	_, keep, _ := rp.processBlunder(context.Background(), "4k3/8/8/8/8/2N1N3/8/6K1 w - -", bl)
+	_, keep, _, _, fatal := rp.processBlunder(context.Background(), "4k3/8/8/8/8/2N1N3/8/6K1 w - -", bl)
+	if fatal != nil {
+		t.Fatalf("unexpected fatal error: %v", fatal)
+	}
 	if keep {
 		t.Error("expected blunder below reward threshold (non-mate) to be dropped")
 	}
@@ -220,7 +236,10 @@ func TestProcessBlunder_KeepsPositiveMateBelowCpThreshold(t *testing.T) {
 	cfg := testCfg()
 	rp := &reprocessor{eng: f, depth: cfg.StockfishDepth, multiPV: cfg.MultiPV, cfg: cfg}
 
-	got, keep, _ := rp.processBlunder(context.Background(), keyFEN, bl)
+	got, keep, _, _, fatal := rp.processBlunder(context.Background(), keyFEN, bl)
+	if fatal != nil {
+		t.Fatalf("unexpected fatal error: %v", fatal)
+	}
 	if !keep {
 		t.Error("expected positive-mate blunder to be kept despite low cp")
 	}
@@ -246,7 +265,10 @@ func TestProcess_DropsPositionWithNoSurvivingBlunders(t *testing.T) {
 			},
 		},
 	}
-	s := rp.Process(context.Background(), &c)
+	s, err := rp.Process(context.Background(), &c)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	if s.PositionsIn != 1 || s.PositionsOut != 0 {
 		t.Errorf("summary = %+v, want positionsIn=1 positionsOut=0", s)
 	}
@@ -284,7 +306,10 @@ func TestProcess_KeepsPositionWithSurvivingBlunder(t *testing.T) {
 			},
 		},
 	}
-	s := rp.Process(context.Background(), &c)
+	s, err := rp.Process(context.Background(), &c)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	if s.PositionsIn != 1 || s.PositionsOut != 1 {
 		t.Errorf("summary = %+v, want positionsIn=1 positionsOut=1", s)
 	}
@@ -297,5 +322,222 @@ func TestProcess_KeepsPositionWithSurvivingBlunder(t *testing.T) {
 	}
 	if len(pos.Blunders[0].Candidates) != 1 {
 		t.Errorf("expected candidates populated, got %+v", pos.Blunders[0].Candidates)
+	}
+}
+
+var errEngineDead = errors.New("write: broken pipe")
+
+// TestProcessBlunder_AnalyseErrorIsFatal proves an ordinary (non-context)
+// Analyse error — e.g. a crashed/OOM Stockfish or a broken pipe — is
+// reported back as fatal, NOT folded into the benign per-blunder skip path.
+// The reprocess tool runs a single serial engine with no respawn, so once
+// Analyse fails there is no way to "skip and continue" meaningfully: every
+// remaining blunder would fail identically and instantly, silently
+// truncating the corpus while looking like a normal run.
+func TestProcessBlunder_AnalyseErrorIsFatal(t *testing.T) {
+	keyFEN := "4k3/8/8/8/8/2N1N3/8/6K1 w - -"
+	blunderUCI := "e3g4"
+	postFEN := postFENFor(t, keyFEN, blunderUCI)
+
+	f := uci.NewFake()
+	f.AnalyseErr[postFEN] = errEngineDead
+
+	bl := corpus.Blunder{
+		Move:       corpus.Move{UCI: blunderUCI},
+		Refutation: corpus.Refutation{EvalAfterCp: 500},
+	}
+	cfg := testCfg()
+	rp := &reprocessor{eng: f, depth: cfg.StockfishDepth, multiPV: cfg.MultiPV, cfg: cfg}
+
+	_, keep, _, _, fatal := rp.processBlunder(context.Background(), keyFEN, bl)
+	if fatal == nil {
+		t.Fatal("expected a fatal error from a dead-engine Analyse failure")
+	}
+	if !errors.Is(fatal, errEngineDead) {
+		t.Errorf("expected fatal to wrap the underlying engine error, got: %v", fatal)
+	}
+	if keep {
+		t.Error("expected keep=false alongside a fatal error")
+	}
+}
+
+// TestProcessBlunder_AnalyseContextCancelledIsFatal proves a context
+// cancellation (ctrl-c / laptop sleep) surfaces through processBlunder's
+// fatal return the same way a dead engine does, and remains identifiable as
+// a context error via errors.Is.
+func TestProcessBlunder_AnalyseContextCancelledIsFatal(t *testing.T) {
+	keyFEN := "4k3/8/8/8/8/2N1N3/8/6K1 w - -"
+	blunderUCI := "e3g4"
+	postFEN := postFENFor(t, keyFEN, blunderUCI)
+
+	f := uci.NewFake()
+	f.AnalyseErr[postFEN] = context.Canceled
+
+	bl := corpus.Blunder{
+		Move:       corpus.Move{UCI: blunderUCI},
+		Refutation: corpus.Refutation{EvalAfterCp: 500},
+	}
+	cfg := testCfg()
+	rp := &reprocessor{eng: f, depth: cfg.StockfishDepth, multiPV: cfg.MultiPV, cfg: cfg}
+
+	_, _, _, _, fatal := rp.processBlunder(context.Background(), keyFEN, bl)
+	if fatal == nil {
+		t.Fatal("expected a fatal error from a context-cancelled Analyse failure")
+	}
+	if !errors.Is(fatal, context.Canceled) {
+		t.Errorf("expected fatal to wrap context.Canceled, got: %v", fatal)
+	}
+}
+
+// TestProcessBlunder_DropsWhenAllCandidatePVsEmpty proves a kept-by-reward-
+// filter blunder whose fresh analysis yields lines with no PV at all (so
+// zero candidates survive) is dropped rather than shipped with an empty
+// Candidates array — which would silently violate the
+// candidates[0]==refutation invariant (the mismatch check only fires when
+// len(cands)>0).
+func TestProcessBlunder_DropsWhenAllCandidatePVsEmpty(t *testing.T) {
+	keyFEN := "4k3/8/8/8/8/2N1N3/8/6K1 w - -"
+	blunderUCI := "e3g4"
+	postFEN := postFENFor(t, keyFEN, blunderUCI)
+
+	f := uci.NewFake()
+	f.Script[postFEN] = []uci.Line{
+		{Rank: 1, ScoreCp: 500, PV: nil},
+		{Rank: 2, ScoreCp: 300, PV: []string{}},
+	}
+
+	bl := corpus.Blunder{
+		Move:       corpus.Move{UCI: blunderUCI},
+		Refutation: corpus.Refutation{EvalAfterCp: 500, PV: []corpus.Move{{UCI: "c3d5"}}},
+	}
+	cfg := testCfg()
+	rp := &reprocessor{eng: f, depth: cfg.StockfishDepth, multiPV: cfg.MultiPV, cfg: cfg}
+
+	_, keep, _, emptyCandidates, fatal := rp.processBlunder(context.Background(), keyFEN, bl)
+	if fatal != nil {
+		t.Fatalf("expected no fatal error for an empty-candidates drop, got: %v", fatal)
+	}
+	if keep {
+		t.Error("expected the blunder to be dropped when analysis produces no usable candidates")
+	}
+	if !emptyCandidates {
+		t.Error("expected emptyCandidates=true so the caller can count this drop reason")
+	}
+}
+
+// TestProcess_AbortsAndReturnsErrorOnAnalyseFailure is the Process-level
+// counterpart: a single dead-engine Analyse failure must abort the whole
+// run (non-nil error) rather than being folded into the ordinary
+// skip-this-blunder bookkeeping, and the truncated position must not appear
+// in the output map.
+func TestProcess_AbortsAndReturnsErrorOnAnalyseFailure(t *testing.T) {
+	cfg := testCfg()
+	keyFEN := "4k3/8/8/8/8/2N1N3/8/6K1 w - -"
+	blunderUCI := "e3g4"
+	postFEN := postFENFor(t, keyFEN, blunderUCI)
+
+	f := uci.NewFake()
+	f.AnalyseErr[postFEN] = errEngineDead
+	rp := &reprocessor{eng: f, depth: cfg.StockfishDepth, multiPV: cfg.MultiPV, cfg: cfg}
+
+	c := corpus.Corpus{
+		Positions: map[string]corpus.Position{
+			keyFEN: {
+				OpponentSide: "white",
+				Blunders: []corpus.Blunder{
+					{Move: corpus.Move{UCI: blunderUCI}, Refutation: corpus.Refutation{EvalAfterCp: 500}},
+				},
+			},
+		},
+	}
+
+	s, err := rp.Process(context.Background(), &c)
+	if err == nil {
+		t.Fatal("expected Process to abort with a non-nil error on a dead-engine Analyse failure")
+	}
+	if !errors.Is(err, errEngineDead) {
+		t.Errorf("expected the returned error to wrap the underlying engine error, got: %v", err)
+	}
+	if s.PositionsOut != 0 || len(c.Positions) != 0 {
+		t.Errorf("expected zero positions written out on an aborted run, got PositionsOut=%d len(c.Positions)=%d", s.PositionsOut, len(c.Positions))
+	}
+}
+
+// TestProcess_AbortsImmediatelyOnCancelledContext proves Process checks
+// ctx.Err() itself (not just relying on the engine to notice), so a
+// cancellation observed between blunders — not just mid-Analyse-call — still
+// aborts the run rather than racing through the remaining, now-meaningless
+// work.
+func TestProcess_AbortsImmediatelyOnCancelledContext(t *testing.T) {
+	cfg := testCfg()
+	keyFEN := "4k3/8/8/8/8/2N1N3/8/6K1 w - -"
+	f := uci.NewFake()
+	rp := &reprocessor{eng: f, depth: cfg.StockfishDepth, multiPV: cfg.MultiPV, cfg: cfg}
+
+	c := corpus.Corpus{
+		Positions: map[string]corpus.Position{
+			keyFEN: {
+				OpponentSide: "white",
+				Blunders: []corpus.Blunder{
+					{Move: corpus.Move{UCI: "e3g4"}, Refutation: corpus.Refutation{EvalAfterCp: 500}},
+				},
+			},
+		},
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	s, err := rp.Process(ctx, &c)
+	if err == nil {
+		t.Fatal("expected Process to abort with a non-nil error on an already-cancelled context")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("expected the returned error to wrap context.Canceled, got: %v", err)
+	}
+	if s.PositionsOut != 0 || len(c.Positions) != 0 {
+		t.Errorf("expected zero positions written out, got PositionsOut=%d len(c.Positions)=%d", s.PositionsOut, len(c.Positions))
+	}
+}
+
+// TestProcess_CountsEmptyCandidateDropInSummary is the Process-level
+// counterpart of TestProcessBlunder_DropsWhenAllCandidatePVsEmpty: the
+// summary must surface the empty-candidates drop distinctly (not just fold
+// silently into a generic dropped count with no way to tell why), and the
+// run must complete cleanly (err == nil) since this is a benign per-blunder
+// outcome, not an engine failure.
+func TestProcess_CountsEmptyCandidateDropInSummary(t *testing.T) {
+	cfg := testCfg()
+	keyFEN := "4k3/8/8/8/8/2N1N3/8/6K1 w - -"
+	blunderUCI := "e3g4"
+	postFEN := postFENFor(t, keyFEN, blunderUCI)
+
+	f := uci.NewFake()
+	f.Script[postFEN] = []uci.Line{{Rank: 1, ScoreCp: 500, PV: nil}}
+	rp := &reprocessor{eng: f, depth: cfg.StockfishDepth, multiPV: cfg.MultiPV, cfg: cfg}
+
+	c := corpus.Corpus{
+		Positions: map[string]corpus.Position{
+			keyFEN: {
+				OpponentSide: "white",
+				Blunders: []corpus.Blunder{
+					{Move: corpus.Move{UCI: blunderUCI}, Refutation: corpus.Refutation{EvalAfterCp: 500}},
+				},
+			},
+		},
+	}
+
+	s, err := rp.Process(context.Background(), &c)
+	if err != nil {
+		t.Fatalf("expected a clean (non-aborted) run for a benign empty-candidates drop, got err: %v", err)
+	}
+	if s.EmptyCandidateDrops != 1 {
+		t.Errorf("summary.EmptyCandidateDrops = %d, want 1", s.EmptyCandidateDrops)
+	}
+	if s.BlundersDropped != 1 {
+		t.Errorf("summary.BlundersDropped = %d, want 1", s.BlundersDropped)
+	}
+	if s.PositionsOut != 0 {
+		t.Errorf("summary.PositionsOut = %d, want 0 (the only blunder was dropped)", s.PositionsOut)
 	}
 }
