@@ -12,14 +12,50 @@ nonisolated final class PunishCorpus: Sendable {
     // future `public` modifier, which would otherwise drop implicit synthesis).
     struct Move: Codable, Hashable, Sendable { let san: String; let uci: String }
     struct Refutation: Codable, Sendable { let pv: [Move]; let evalAfterCp: Int; let mateIn: Int? }
+    /// A candidate reply at the post-blunder position (v2 corpus). `san` is
+    /// parseable in the user's to-move position; `evalCp`/`mateIn` follow the
+    /// same user-pov convention as `Refutation.evalAfterCp`/`mateIn`.
+    /// `candidates[0]` is always the refutation's first move (same uci/eval).
+    struct Candidate: Codable, Sendable { let san: String; let uci: String; let evalCp: Int; let mateIn: Int? }
     struct Blunder: Codable, Sendable {
         let move: Move
         let evalDropCp: Int
         let bands: [String]
         let refutation: Refutation
         let lines: [String]
+        // v2 corpus field: top-N candidate replies + evals, ordered best-first,
+        // always present (`[]` if none). Decoded LENIENTLY via a custom
+        // `init(from:)` below so a v1 corpus (no `candidates` key at all)
+        // still decodes cleanly instead of failing — see CLAUDE.md-adjacent
+        // brief note: this type must tolerate both schema versions.
+        let candidates: [Candidate]
         // `plausibility` is present in the JSON but unused at runtime; omitting
         // it from the struct makes JSONDecoder ignore it.
+
+        private enum CodingKeys: String, CodingKey {
+            case move, evalDropCp, bands, refutation, lines, candidates
+        }
+
+        init(move: Move, evalDropCp: Int, bands: [String], refutation: Refutation,
+             lines: [String], candidates: [Candidate] = []) {
+            self.move = move
+            self.evalDropCp = evalDropCp
+            self.bands = bands
+            self.refutation = refutation
+            self.lines = lines
+            self.candidates = candidates
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            move = try c.decode(Move.self, forKey: .move)
+            evalDropCp = try c.decode(Int.self, forKey: .evalDropCp)
+            bands = try c.decode([String].self, forKey: .bands)
+            refutation = try c.decode(Refutation.self, forKey: .refutation)
+            lines = try c.decode([String].self, forKey: .lines)
+            // Missing key (v1 corpus) -> [], not a decode failure.
+            candidates = try c.decodeIfPresent([Candidate].self, forKey: .candidates) ?? []
+        }
     }
     struct PositionEntry: Codable, Sendable {
         let opponentSide: String

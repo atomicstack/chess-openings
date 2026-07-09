@@ -188,16 +188,41 @@ final class PunishSession {
         }
     }
 
+    /// Same mate-scaling convention as `cp(_:mateScale:)`, applied to a
+    /// corpus `Candidate`'s pre-computed eval instead of a live
+    /// `EngineEvaluation`: mate takes priority when present, folded onto
+    /// the same cp scale (positive = user mates in `m`, negative = user
+    /// gets mated in `m`); otherwise the plain cached `evalCp`.
+    static func resolvedCp(_ c: PunishCorpus.Candidate) -> Int {
+        if let m = c.mateIn { return m >= 0 ? 100_000 - m : -100_000 - m }
+        return c.evalCp
+    }
+
     /// Grades the user's attempted punish. Rebuilds a fresh `Board` at
     /// the current position (replaying `history`), applies `move`, and
-    /// live-evaluates the resulting position.
+    /// grades it — instantly via the corpus's cached candidate table when
+    /// possible, falling back to a live engine evaluation only when the
+    /// blunder has no cached candidates (defensive: never true for a
+    /// shipped v2 corpus).
     ///
-    /// Live eval convention: `engine.evaluate` scores from the pov of
-    /// whoever is to move in the position handed to it. After the
-    /// user's move it's the OPPONENT to move, so the raw score is from
-    /// the opponent's pov — negate it to get the user's pov before
-    /// comparing against `blunder.refutation.evalAfterCp` (which is
-    /// recorded user-pov by the corpus).
+    /// Priority order:
+    /// 1. **Refutation fast-path** — the user played the corpus's
+    ///    canonical best reply. Instant, no engine.
+    /// 2. **Candidate-table lookup** — `blunder.candidates` (v2 corpus)
+    ///    has a cached eval for every plausible reply. If the user's move
+    ///    is in the table, grade off the cached eval. Instant, no engine.
+    /// 3. **Live-eval fallback** — only reached when `blunder.candidates`
+    ///    is empty (v1 corpus, or a v2 blunder with a genuinely uncached
+    ///    move). This is the only branch that sets `status = .evaluating`
+    ///    and awaits `engine.evaluate` — the "checking your move" spinner
+    ///    only ever appears here.
+    ///
+    /// Live eval convention (fallback only): `engine.evaluate` scores
+    /// from the pov of whoever is to move in the position handed to it.
+    /// After the user's move it's the OPPONENT to move, so the raw score
+    /// is from the opponent's pov — negate it to get the user's pov
+    /// before comparing against `blunder.refutation.evalAfterCp` (which
+    /// is recorded user-pov by the corpus).
     ///
     /// - `userPOV >= winThresholdCp`: the move is committed to history
     ///   (same `record` path as `bootstrap`, so `onMoveApplied` fires
@@ -208,7 +233,6 @@ final class PunishSession {
     ///   the user control the wrong side" invariant through show-and-retry.
     func submit(_ move: Move) async {
         guard status == .waitingForUser else { return }
-        status = .evaluating
 
         let pre = position
         var board = boardFromHistory()
@@ -229,8 +253,29 @@ final class PunishSession {
             return
         }
 
-        // Slow path: an arbitrary user move still needs a live evaluation
-        // to know whether it's winning enough to accept.
+        // Instant path: the corpus cached a top-N candidate table for this
+        // blunder (v2 corpus). Look the user's move up in it — no engine,
+        // no `.evaluating` spinner, either way.
+        if !blunder.candidates.isEmpty {
+            let bestPOV = Self.resolvedCp(blunder.candidates[0])
+            if let cand = blunder.candidates.first(where: { candidateMatches($0, move, in: pre) }),
+               Self.resolvedCp(cand) >= winThresholdCp {
+                finishSolved(committed: committed, pre: pre, post: post,
+                             userPOV: Self.resolvedCp(cand), bestUserPOV: bestPOV)
+            } else {
+                // Not in the table, or in the table but below threshold:
+                // reject. Do not touch history/position.
+                status = .showRefutation
+                onFailed?()
+            }
+            return
+        }
+
+        // Slow path (fallback): no cached candidates for this blunder, so
+        // an arbitrary user move needs a live evaluation to know whether
+        // it's winning enough to accept. This is the ONLY branch that
+        // shows the "checking your move" spinner.
+        status = .evaluating
         let raw = await engine.evaluate(at: post, budget: .depth(12))
         let userPOV = -Self.cp(raw)
 
@@ -280,6 +325,16 @@ final class PunishSession {
         return ref.start == move.start
             && ref.end == move.end
             && ref.promotedPiece?.kind == move.promotedPiece?.kind
+    }
+
+    /// True when `move` matches a cached candidate's SAN, parsed in `pre`
+    /// and compared by start/end/promotion (mirrors `isRefutationMove`, so
+    /// it's equally robust to UCI castling-convention differences).
+    private func candidateMatches(_ candidate: PunishCorpus.Candidate, _ move: Move, in pre: Position) -> Bool {
+        guard let cand = SANParser.parse(move: candidate.san, in: pre) else { return false }
+        return cand.start == move.start
+            && cand.end == move.end
+            && cand.promotedPiece?.kind == move.promotedPiece?.kind
     }
 
     /// Returns from `.showRefutation` to `.waitingForUser` at the blunder

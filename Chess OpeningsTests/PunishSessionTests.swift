@@ -111,18 +111,56 @@ extension PunishSessionTests {
         try await PunishTestFixtures.session(engine: engine)
     }
 
+    /// Build a session on a corpus whose blunder has an EMPTY `candidates`
+    /// array — same position/refutation as the sample fixture's first
+    /// blunder, but no cached candidate table — so `submit` is forced onto
+    /// the live-eval fallback path. Used to keep fallback coverage now that
+    /// the sample fixture's blunder carries real candidates (see
+    /// `test_winningPunish_isSolved`).
+    private func emptyCandidatesSession(engine: EngineServicing) async throws -> PunishSession {
+        let (line, key) = PunishTestFixtures.italianLine()
+        let corpus = PunishCorpus(
+            version: 2,
+            provenance: PunishCorpus.Provenance(stockfish: "Stockfish 18", depth: 20, multipv: 12, sourceSeedVersion: 4),
+            positions: [
+                "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -": PunishCorpus.PositionEntry(
+                    opponentSide: "black",
+                    bookMove: PunishCorpus.Move(san: "Nc6", uci: "b8c6"),
+                    blunders: [
+                        PunishCorpus.Blunder(
+                            move: PunishCorpus.Move(san: "Qf6", uci: "d8f6"),
+                            evalDropCp: 101,
+                            bands: ["beginner"],
+                            refutation: PunishCorpus.Refutation(
+                                pv: [PunishCorpus.Move(san: "Nc3", uci: "b1c3")],
+                                evalAfterCp: 150, mateIn: nil),
+                            lines: ["italian game|masters|f1c4"]
+                            // candidates defaults to [] — no cached table.
+                        )
+                    ]
+                )
+            ]
+        )
+        let s = try XCTUnwrap(PunishSession(line: line, lineStableKey: key, corpus: corpus,
+                                            band: .beginner, userSide: .white, engine: engine))
+        await s.bootstrap()
+        return s
+    }
+
+    /// A non-refutation winning move with NO cached candidate table takes
+    /// the live-eval fallback path — this is the only branch that still
+    /// queries the engine and sets `.evaluating`.
     func test_winningPunish_isSolved() async throws {
         let fake = FakeEngineService()
-        // A NON-refutation winning move takes the slow (engine) path.
         // after the user's move it's black to move; a strongly +white position
         // reads as negative from black's POV. -180 (black POV) -> +180 user POV >= 150.
         fake.scriptedEvaluations = [.cp(-180)]
-        let s = try await session(engine: fake)
-        let winning = try makeMove("d2d4", in: s.position)   // not the refutation (b1c3)
+        let s = try await emptyCandidatesSession(engine: fake)
+        let winning = try makeMove("d2d4", in: s.position)   // not the refutation (b1c3), no cached candidates
         await s.submit(winning)
         if case .solved(let q) = s.status { XCTAssertNotEqual(q, .miss) }
         else { XCTFail("expected solved, got \(s.status)") }
-        XCTAssertEqual(fake.evaluateCalls, 1)   // slow path did query the engine
+        XCTAssertEqual(fake.evaluateCalls, 1)   // fallback path did query the engine
     }
 
     /// The cached refutation move is accepted instantly, WITHOUT a live
@@ -137,11 +175,49 @@ extension PunishSessionTests {
         XCTAssertEqual(fake.evaluateCalls, 0)   // fast path: engine never called
     }
 
+    /// A winning candidate that is NOT the refutation is graded instantly
+    /// off the cached table — no engine call. The sample fixture's Qf6
+    /// blunder carries `{"san":"Bc4","uci":"f1c4","evalCp":160}` alongside
+    /// the refutation.
+    func test_candidateWinningMove_isSolved_withoutEngineCall() async throws {
+        let fake = FakeEngineService()   // no scripted evals — must not be needed
+        let s = try await session(engine: fake)
+        let winning = try makeMove("f1c4", in: s.position)   // Bc4, cached evalCp 160 >= threshold
+        await s.submit(winning)
+        if case .solved(let q) = s.status { XCTAssertNotEqual(q, .miss) }
+        else { XCTFail("expected solved, got \(s.status)") }
+        XCTAssertEqual(fake.evaluateCalls, 0)   // instant path: engine never called
+    }
+
+    /// A legal move that is neither the refutation nor in the cached
+    /// candidate table is rejected instantly (never falls through to the
+    /// engine) and preserves the "never let the user control the wrong
+    /// side" invariant.
+    func test_nonCandidateMove_showsRefutation_withoutEngineCall() async throws {
+        let fake = FakeEngineService()   // no scripted evals — must not be needed
+        let s = try await session(engine: fake)
+        let notCached = try makeMove("a2a3", in: s.position)   // legal, not in the candidate table
+        await s.submit(notCached)
+        XCTAssertEqual(s.status, .showRefutation)
+        XCTAssertEqual(fake.evaluateCalls, 0)
+        XCTAssertEqual(s.position.sideToMove, .white)   // userSide
+    }
+
+    /// A cached candidate below `winThresholdCp` is rejected instantly —
+    /// found in the table, but not winning enough. Still no engine call.
+    func test_belowThresholdCandidate_showsRefutation_withoutEngineCall() async throws {
+        let fake = FakeEngineService()   // no scripted evals — must not be needed
+        let s = try await session(engine: fake)
+        let notWinningEnough = try makeMove("d2d4", in: s.position)   // cached evalCp 90 < 150
+        await s.submit(notWinningEnough)
+        XCTAssertEqual(s.status, .showRefutation)
+        XCTAssertEqual(fake.evaluateCalls, 0)
+    }
+
     func test_losingPunish_showsRefutation_andRestoresUserToMove() async throws {
         let fake = FakeEngineService()
-        fake.scriptedEvaluations = [.cp(20)]   // black-POV +20 -> user POV -20, not winning
         let s = try await session(engine: fake)
-        let weak = try makeMove("a2a3", in: s.position)
+        let weak = try makeMove("a2a3", in: s.position)   // not cached -> instant reject, no engine needed
         await s.submit(weak)
         XCTAssertEqual(s.status, .showRefutation)
         XCTAssertEqual(s.position.sideToMove, .white)          // back to user to move

@@ -10,7 +10,7 @@ final class PunishCorpusTests: XCTestCase {
 
     func test_decodesSchema() throws {
         let c = try PunishCorpus(data: sampleData())
-        XCTAssertEqual(c.version, 1)
+        XCTAssertEqual(c.version, 2)
         XCTAssertEqual(c.provenance.stockfish, "Stockfish 18")
         XCTAssertEqual(c.positions.count, 1)
         let pos = try XCTUnwrap(c.positions["rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -"])
@@ -25,6 +25,57 @@ final class PunishCorpusTests: XCTestCase {
         XCTAssertNil(bl.refutation.mateIn)          // null -> nil
         XCTAssertEqual(bl.refutation.pv.count, 2)   // [] would be empty, never nil
         XCTAssertEqual(bl.bands, ["beginner","intermediate"])
+    }
+}
+
+// MARK: - v2 schema: candidates (lenient decode)
+
+extension PunishCorpusTests {
+    // v2 corpus: the fixture's first blunder carries a `candidates` array.
+    // `candidates[0]` must match the refutation's first move exactly (the
+    // frozen schema invariant the Go writer guarantees).
+    func test_candidates_decodeWhenPresent() throws {
+        let c = try PunishCorpus(data: sampleData())
+        let bl = c.positions.values.first!.blunders[0]
+        XCTAssertEqual(bl.candidates.count, 3)
+        XCTAssertEqual(bl.candidates.first?.uci, bl.refutation.pv.first?.uci)
+        XCTAssertEqual(bl.candidates.first?.evalCp, bl.refutation.evalAfterCp)
+        XCTAssertEqual(bl.candidates.first?.mateIn, bl.refutation.mateIn)
+    }
+
+    // Forward/backward safety: a blunder with no `candidates` key at all
+    // (the fixture's second blunder, and every blunder in the v1 corpus)
+    // must decode to `[]` rather than failing the whole decode.
+    func test_candidates_defaultsToEmptyArray_whenKeyMissing() throws {
+        let c = try PunishCorpus(data: sampleData())
+        let bl = c.positions.values.first!.blunders[1]
+        XCTAssertTrue(bl.candidates.isEmpty)
+    }
+
+    // The v1 fixture-shaped corpus (no `candidates` key anywhere, `version: 1`)
+    // must still decode cleanly end to end.
+    func test_v1CorpusWithoutCandidatesKey_stillDecodes() throws {
+        let v1JSON = """
+        { "version": 1,
+          "provenance": { "stockfish": "Stockfish 18", "depth": 20, "multipv": 12, "sourceSeedVersion": 4 },
+          "positions": {
+            "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -": {
+              "opponentSide": "black",
+              "bookMove": { "san": "Nc6", "uci": "b8c6" },
+              "blunders": [
+                { "move": { "san": "Qf6", "uci": "d8f6" }, "evalDropCp": 101,
+                  "bands": ["beginner"],
+                  "refutation": { "pv": [ { "san": "Nc3", "uci": "b1c3" } ], "evalAfterCp": 150, "mateIn": null },
+                  "lines": ["italian game|masters|f1c4"] }
+              ]
+            }
+          }
+        }
+        """
+        let c = try PunishCorpus(data: Data(v1JSON.utf8))
+        XCTAssertEqual(c.version, 1)
+        let bl = c.positions.values.first!.blunders[0]
+        XCTAssertTrue(bl.candidates.isEmpty)
     }
 }
 

@@ -1,4 +1,4 @@
-{ "version": 1,
+{ "version": 2,
   "provenance": { "stockfish": "Stockfish 18", "depth": 20, "multipv": 12,
                   "maiaNets": ["maia-1100"], "lichessBuckets": [0,1000], "sourceSeedVersion": 4 },
   "positions": {
@@ -11,6 +11,11 @@
           "plausibility": { "beginner": { "lichessFreq": 0.03, "lichessGames": 100, "maiaProb": 0.0 } },
           "refutation": { "pv": [ { "san": "Nc3", "uci": "b1c3" }, { "san": "Bc4", "uci": "f1c4" } ],
                           "evalAfterCp": 150, "mateIn": null },
+          "candidates": [
+            { "san": "Nc3", "uci": "b1c3", "evalCp": 150, "mateIn": null },
+            { "san": "d4",  "uci": "d2d4", "evalCp": 90,  "mateIn": null },
+            { "san": "Bc4", "uci": "f1c4", "evalCp": 160, "mateIn": null }
+          ],
           "lines": ["italian game|masters|f1c4"] },
         { "move": { "san": "f6", "uci": "f7f6" }, "evalDropCp": 260,
           "bands": ["beginner"],
