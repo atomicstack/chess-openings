@@ -116,7 +116,27 @@ extension PunishCorpusTests {
     func test_loadsBundledResource() throws {
         let c = try PunishCorpusLoader.load(bundle: Bundle.main)
         XCTAssertGreaterThan(c.positions.count, 0)
-        XCTAssertEqual(c.version, 1)
+        XCTAssertEqual(c.version, 2)
+        for (fen, entry) in c.positions {
+            let pre = try XCTUnwrap(Position(fen: fen + " 0 1"))
+            XCTAssertFalse(entry.blunders.isEmpty)
+            for blunder in entry.blunders {
+                var board = Board(position: pre)
+                try XCTUnwrap(Self.applySanForTest(blunder.move.san, to: &board), fen)
+                let best = try XCTUnwrap(blunder.candidates.first, fen)
+                let reply = try XCTUnwrap(blunder.refutation.pv.first)
+                XCTAssertEqual(best.uci, reply.uci, fen)
+                XCTAssertEqual(best.san, reply.san, fen)
+                XCTAssertEqual(best.evalCp, blunder.refutation.evalAfterCp, fen)
+                XCTAssertEqual(best.mateIn, blunder.refutation.mateIn, fen)
+                XCTAssertTrue(best.evalCp >= 250 || (best.mateIn ?? 0) > 0, fen)
+                for candidate in blunder.candidates {
+                    let move = try XCTUnwrap(SANParser.parse(move: candidate.san, in: board.position),
+                                             "\(fen) \(blunder.move.san) \(candidate.san)")
+                    XCTAssertTrue(board.canMove(pieceAt: move.start, to: move.end), candidate.san)
+                }
+            }
+        }
     }
 }
 
@@ -186,9 +206,6 @@ extension PunishCorpusTests {
             return
         }
 
-        // measured against the current corpus (411 positions, seed v4):
-        // 660/2969 walked plies resolve — comfortably in the "hundreds"
-        // range the task brief called for, well above a bare > 0 bar.
         XCTAssertGreaterThan(resolvedCount, 0,
                               "expected at least some seed positions to resolve against the real corpus")
     }
@@ -200,10 +217,9 @@ extension PunishCorpusTests {
     @discardableResult
     private static func applySanForTest(_ san: String, to board: inout Board) -> Move? {
         guard let move = SANParser.parse(move: san, in: board.position) else { return nil }
-        let pending = board.move(pieceAt: move.start, to: move.end)
-        var committed = pending ?? move
+        guard let pending = board.move(pieceAt: move.start, to: move.end) else { return nil }
+        var committed = pending
         if case .promotion = board.state,
-           let pending,
            let promo = move.promotedPiece {
             committed = board.completePromotion(of: pending, to: promo.kind)
         }

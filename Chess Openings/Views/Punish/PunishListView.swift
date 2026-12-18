@@ -66,6 +66,7 @@ struct PunishListView: View {
                     NavigationLink(value: PunishRoute.drill(openingId: o.id, lineId: line.id)) {
                         row(opening: o, line: line)
                     }
+                    .accessibilityIdentifier("punish-line")
                 }
             }
         }

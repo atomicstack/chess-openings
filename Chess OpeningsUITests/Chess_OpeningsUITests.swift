@@ -23,12 +23,16 @@ final class Chess_OpeningsUITests: XCTestCase {
     }
 
     @MainActor
-    func testExample() throws {
-        // UI tests must launch the application that they test.
+    func test_punish_tab_opens_a_playable_line() throws {
         let app = XCUIApplication()
         app.launch()
-
-        // Use XCTAssert and related functions to verify your tests produce the correct results.
+        let punish = app.tabBars.buttons["punish"]
+        XCTAssertTrue(punish.waitForExistence(timeout: 15))
+        punish.tap()
+        let line = app.buttons.matching(identifier: "punish-line").firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 20))
+        line.tap()
+        XCTAssertTrue(app.staticTexts["find the punish"].waitForExistence(timeout: 10))
     }
 
     @MainActor
