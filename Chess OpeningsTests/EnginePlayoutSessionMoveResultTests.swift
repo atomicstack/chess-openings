@@ -12,11 +12,30 @@ import ChessKit
 /// check sound (`Move.checkState` is never populated on the
 /// `parseUCI`-built move).
 ///
-/// These tests exercise the move-result and check-state metadata that
-/// gets forwarded to `onMoveApplied` for engine moves, *not* the audio
-/// pipeline itself, so they're independent of `AudioService` wiring.
+/// Check the metadata forwarded to `onMoveApplied` and the sound
+/// staged by both playout screens when a move ends the game.
 @MainActor
 final class EnginePlayoutSessionMoveResultTests: XCTestCase {
+    func test_checkmate_by_player_or_engine_plays_game_end_after_animation() async throws {
+        let pos = try XCTUnwrap(Position(fen: "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2"))
+        for userSide in [Side.white, .black] {
+            let engine = FakeEngineService()
+            engine.scriptedBestMoves = ["d8h4"]
+            let session = EnginePlayoutSession(startingPosition: pos, userSide: userSide,
+                                               level: .default, engine: engine)
+            let audio = AudioService(isEnabled: { true })
+            audio.bindPlayout(session)
+            if userSide == .white {
+                await session.bootstrap()
+            } else {
+                await session.submit(try SanCodec.parse("Qh4#", in: pos))
+            }
+            XCTAssertEqual(session.status, .gameOver(.checkmate(winner: .black)))
+            XCTAssertNil(audio.lastAttemptedEffect)
+            audio.flushArmed()
+            XCTAssertEqual(audio.lastAttemptedEffect, .gameEnd)
+        }
+    }
 
     /// Engine (black) recaptures on the e4 pawn via bootstrap.
     /// Expected: the move forwarded to `onMoveApplied` carries

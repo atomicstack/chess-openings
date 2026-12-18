@@ -6,16 +6,18 @@ struct PromotionPickerView: View {
     let onChoose: (Piece.Kind) -> Void
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 8) {
             Text("promote to").font(.headline)
-            HStack(spacing: 20) {
+            HStack(spacing: 8) {
                 ForEach([Piece.Kind.queen, .rook, .bishop, .knight], id: \.self) { kind in
                     Button { onChoose(kind) } label: {
-                        Image(assetName(kind)).resizable().scaledToFit().frame(width: 56, height: 56)
+                        Image(assetName(kind)).resizable().scaledToFit().frame(width: 48, height: 48)
                     }
+                    .accessibilityLabel(kind.description.lowercased())
                 }
             }
-        }.padding()
+        }
+        .padding(12)
     }
 
     private func assetName(_ kind: Piece.Kind) -> String {

@@ -889,14 +889,7 @@ struct DrillView: View {
     /// `restorePlayout` so a restored session behaves the same as a
     /// freshly-started one.
     private func wirePlayoutCallbacks(on session: EnginePlayoutSession) {
-        session.onMoveApplied = { [weak audio] move, pre, post, byUser in
-            let sfx = SoundEffect.forMove(
-                move, pre: pre, post: post, byUser: byUser
-            )
-            // Arm, don't play — the board fires the sound when the
-            // piece-move animation finishes (see onMoveAnimationCompleted).
-            audio?.arm(sfx)
-        }
+        audio?.bindPlayout(session)
         session.onUserMoveAnalysing = { [weak engineService] move, pre, post in
             guard let svc = engineService else { return }
             let depth = settings?.moveAnalysisDepth ?? 10

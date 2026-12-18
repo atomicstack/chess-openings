@@ -58,6 +58,17 @@ final class AudioService: AudioServicing {
         player.play()
     }
 
+    /// Both playout screens flush this cue when the piece lands.
+    /// The session sets its game-over status after the move callback.
+    func bindPlayout(_ session: EnginePlayoutSession) {
+        session.onMoveApplied = { [weak self] move, pre, post, byUser in
+            let effect = move.checkState == .checkmate
+                ? SoundEffect.gameEnd
+                : .forMove(move, pre: pre, post: post, byUser: byUser)
+            self?.arm(effect)
+        }
+    }
+
     /// Stage a move sound without playing it. The board's piece-move
     /// animation runs ~90ms after the move is applied to the model;
     /// arming here and flushing from the animation-completion callback

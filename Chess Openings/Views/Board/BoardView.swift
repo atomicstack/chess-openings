@@ -153,10 +153,11 @@ struct BoardView: View {
                 selected = nil
             }
         }
-        .sheet(item: $promotionContext) { ctx in
+        .popover(item: $promotionContext, attachmentAnchor: .point(.center)) { ctx in
             PromotionPickerView(side: sideToMove) { kind in
                 completePromotion(ctx: ctx, kind: kind)
             }
+            .presentationCompactAdaptation(.popover)
         }
     }
 

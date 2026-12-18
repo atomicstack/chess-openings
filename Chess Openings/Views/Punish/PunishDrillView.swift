@@ -534,12 +534,7 @@ struct PunishDrillView: View {
     /// playout at a time from a settled position rather than racing a
     /// background bestmove search while the user is still deciding.
     private func wirePlayoutCallbacks(on playoutSession: EnginePlayoutSession) {
-        playoutSession.onMoveApplied = { [weak audio] move, pre, post, byUser in
-            let sfx = SoundEffect.forMove(move, pre: pre, post: post, byUser: byUser)
-            // Arm, don't play — the board fires the sound when the
-            // piece-move animation finishes (see onMoveAnimationCompleted).
-            audio?.arm(sfx)
-        }
+        audio?.bindPlayout(playoutSession)
         playoutSession.onUserMoveAnalysing = { [engine] move, pre, post in
             let depth = settings?.moveAnalysisDepth ?? 10
             let budget = SearchBudget.depth(depth)
