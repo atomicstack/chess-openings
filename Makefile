@@ -6,7 +6,7 @@
 
 PROJECT     ?= Chess Openings.xcodeproj
 SCHEME      ?= Chess Openings
-DESTINATION ?= platform=iOS Simulator,name=iPhone 16 Pro
+DESTINATION ?= platform=iOS Simulator,name=iPhone 16 Pro,OS=27.3
 
 XCB = taskpolicy -d throttle nice -n20 xcodebuild -project "$(PROJECT)" -scheme "$(SCHEME)" -destination "$(DESTINATION)"
 

@@ -20,6 +20,13 @@ reply and given a chance to retry (show-and-retry mode).
 
 ## features
 
+- **punish mode** — choose a rating band and a line in the punish tab.
+  the board plays through the opening until your opponent blunders.
+  find a winning reply, or review the refutation and retry. the app
+  grades moves instantly using the [bundled Stockfish analysis](build-punish-corpus/README.md).
+  it saves your results separately from book drills. you can also
+  continue against the engine and resume that game after relaunch.
+
 - **two drill modes**
   - strict: wrong moves bounce back, no feedback
   - show-and-retry: the book move is revealed after a mistake so you can
@@ -53,7 +60,7 @@ reply and given a chance to retry (show-and-retry mode).
   position (or to the post-scaffold state for a black-side opening).
   show-line autoplay is cancelled by undo, reset, or any human move.
 - **board sounds**: chess.com-style sfx for moves, captures, castles,
-  promotions, and checks, with a separate "opponent move" sound for
+  promotions, checks, and checkmate in engine games, with a separate "opponent move" sound for
   scripted replies. capture/check classification covers both user and
   engine moves (the engine reply is run through chesskit's `Board` so
   the forwarded move carries `.capture(piece)` and `checkState`, not
@@ -161,8 +168,13 @@ chess openings/
   (1:1) and a `LineSource` (masters / open). `UserSettings` is a
   singleton row carrying drill mode, mastery threshold, sounds toggle,
   and `seededVersion` for seed migrations.
-- **`ChessKit`** is the only third-party swift dep. it handles san
-  parsing, move legality, and board state.
+- **`ChessKit`** handles SAN parsing, move legality, and board state.
+  **`ChessKitEngine`** runs Stockfish for engine games.
+- **`PunishSession`** matches positions in the opening against the
+  corpus by FEN and rating band. the best reply and other cached moves
+  scoring at least +1.50 for the player solve the puzzle. moves outside
+  the cached set count as misses. legacy puzzles without cached
+  alternatives fall back to live evaluation.
 
 ### seed pipeline
 
@@ -201,7 +213,8 @@ make test T="Chess OpeningsTests/DrillEngineTests/test_drillsession_undo_steps_b
 make clean
 ```
 
-default destination is `iPhone 16 Pro`; override with `DESTINATION=...`.
+the default simulator is an iPhone 16 Pro running iOS 27.3. to use
+another installed simulator, pass `DESTINATION='platform=iOS Simulator,id=<UDID>'`.
 
 ### tests
 
