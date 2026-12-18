@@ -7,8 +7,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/chessx"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/uci"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/chessx"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/uci"
 )
 
 // Analyzer drives a uci.Engine at a fixed depth/multiPV to score candidate

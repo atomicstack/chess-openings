@@ -10,8 +10,8 @@ import (
 	"regexp"
 	"strconv"
 
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/bands"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/uci"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/bands"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/uci"
 )
 
 // Scorer drives one or more lc0+Maia engines (one per net) to estimate

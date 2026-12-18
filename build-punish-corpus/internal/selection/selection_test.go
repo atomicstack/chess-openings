@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/config"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/config"
 )
 
 func cfg() config.Config {

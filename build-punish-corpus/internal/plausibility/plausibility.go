@@ -1,6 +1,6 @@
 package plausibility
 
-import "github.com/mattkoscica/chess-openings/build-punish-corpus/internal/lichess"
+import "github.com/atomicstack/chess-openings/build-punish-corpus/internal/lichess"
 
 type Score struct {
 	Value       float64

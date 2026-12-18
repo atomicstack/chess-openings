@@ -3,7 +3,7 @@ package seed
 import (
 	"testing"
 
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/chessx"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/chessx"
 )
 
 func TestEnumerateSlots_OnlyOpponentToMove(t *testing.T) {

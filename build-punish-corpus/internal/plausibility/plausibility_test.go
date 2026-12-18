@@ -3,7 +3,7 @@ package plausibility
 import (
 	"testing"
 
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/lichess"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/lichess"
 )
 
 func TestBlend_TrustsLichessWhenEnoughGames(t *testing.T) {

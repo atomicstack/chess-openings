@@ -9,15 +9,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/bands"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/config"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/lichess"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/maia"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/pipeline"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/plausibility"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/progress"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/stockfish"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/uci"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/bands"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/config"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/lichess"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/maia"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/pipeline"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/plausibility"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/progress"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/stockfish"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/uci"
 )
 
 // lichessBaseURL is the real Lichess opening-explorer host. lichess.Client

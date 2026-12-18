@@ -7,7 +7,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/uci"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/uci"
 )
 
 func TestRefute_RealStockfish_FindsScholarPunish(t *testing.T) {

@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/chessx"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/config"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/corpus"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/progress"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/selection"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/uci"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/chessx"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/config"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/corpus"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/pipeline"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/progress"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/selection"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/stockfish"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/uci"
 )
 
 // summary tallies what a reprocess run did, for the stderr run report.
@@ -170,6 +172,7 @@ func (r *reprocessor) processBlunder(ctx context.Context, keyFEN string, bl corp
 	}
 
 	cands := make([]corpus.Candidate, 0, len(lines))
+	var best uci.Line
 	for _, l := range lines {
 		if len(l.PV) == 0 {
 			continue
@@ -189,6 +192,9 @@ func (r *reprocessor) processBlunder(ctx context.Context, keyFEN string, bl corp
 			m := l.Mate
 			cand.MateIn = &m
 		}
+		if len(cands) == 0 {
+			best = l
+		}
 		cands = append(cands, cand)
 	}
 
@@ -203,6 +209,14 @@ func (r *reprocessor) processBlunder(ctx context.Context, keyFEN string, bl corp
 			keyFEN, bl.Move.UCI, cands[0].UCI, bl.Refutation.PV[0].UCI)
 	}
 
+	// A fresh search can change both the best move and its score. Use
+	// the same search for the revealed line and every grading path.
+	if !selection.PassesRewardFilter(best.ScoreCp, cands[0].MateIn, r.cfg) {
+		return corpus.Blunder{}, false, mismatch, false, nil
+	}
+	bl.Refutation = pipeline.ToRefutation(postFEN, stockfish.Refutation{
+		PV: best.PV, EvalAfterCp: best.ScoreCp, MateIn: best.Mate, HasMate: best.HasMate,
+	})
 	bl.Candidates = cands
 	return bl, true, mismatch, false, nil
 }

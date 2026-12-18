@@ -4,8 +4,8 @@ import (
 	"context"
 	"strconv"
 
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/config"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/uci"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/config"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/uci"
 )
 
 // prefixedCommand mirrors cmd/build-corpus/deps.go's helper of the same

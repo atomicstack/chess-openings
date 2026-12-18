@@ -15,14 +15,14 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/bands"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/chessx"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/config"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/corpus"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/progress"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/seed"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/selection"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/stockfish"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/bands"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/chessx"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/config"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/corpus"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/progress"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/seed"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/selection"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/stockfish"
 )
 
 // Sev is the severity+refutation half of the per-candidate signal: how much
@@ -191,7 +191,7 @@ func processSlot(ctx context.Context, cfg config.Config, dep Deps, sl seed.Slot)
 		if err != nil {
 			return nil, fmt.Errorf("refute %s: %w", c.MoveUCI, err)
 		}
-		refutation := toRefutation(postFEN, ref)
+		refutation := ToRefutation(postFEN, ref)
 		if !selection.PassesRewardFilter(refutation.EvalAfterCp, refutation.MateIn, cfg) {
 			// Boring blunder: the user's best punish doesn't win enough (and
 			// isn't a forced mate) to be worth drilling. Same reward filter
@@ -229,7 +229,7 @@ func processSlot(ctx context.Context, cfg config.Config, dep Deps, sl seed.Slot)
 	}, nil
 }
 
-// toRefutation converts a stockfish.Refutation's UCI principal variation
+// ToRefutation converts a stockfish.Refutation's UCI principal variation
 // into corpus.Move{SAN,UCI} pairs.
 //
 // postFEN MUST be the position immediately AFTER the opponent's blunder —
@@ -243,7 +243,7 @@ func processSlot(ctx context.Context, cfg config.Config, dep Deps, sl seed.Slot)
 // that correct; passing the pre-blunder slot FEN here would decode every PV
 // move's SAN against the wrong side-to-move/pre-blunder board and produce
 // garbage (or in some cases silently wrong) notation.
-func toRefutation(postFEN string, r stockfish.Refutation) corpus.Refutation {
+func ToRefutation(postFEN string, r stockfish.Refutation) corpus.Refutation {
 	pv := make([]corpus.Move, 0, len(r.PV))
 	fen := postFEN
 	for _, u := range r.PV {

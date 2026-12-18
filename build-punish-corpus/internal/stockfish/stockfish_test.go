@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/chessx"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/uci"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/chessx"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/uci"
 )
 
 func TestSeverity_CandidateWorseThanBook(t *testing.T) {

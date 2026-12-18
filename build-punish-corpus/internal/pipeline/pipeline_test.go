@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/chessx"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/config"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/progress"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/stockfish"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/chessx"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/config"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/progress"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/stockfish"
 )
 
 // fakeSev scores exactly one candidate move (e8e7, a legal black king move in
@@ -158,7 +158,7 @@ func TestRun_AbortsOnContextCancellation(t *testing.T) {
 	}
 }
 
-// TestToRefutation_ThreadsMultiMovePV calls toRefutation directly with a
+// TestToRefutation_ThreadsMultiMovePV calls ToRefutation directly with a
 // known post-blunder FEN and a real, legal 3-move PV, and asserts the SAN
 // decoded for EACH ply is correct.
 //
@@ -172,13 +172,13 @@ func TestRun_AbortsOnContextCancellation(t *testing.T) {
 // can reach d5 now) and includes a check ("+", the black king just walked
 // onto e7, which d5 attacks): "Nd5+".
 //
-// A regression that re-pins toRefutation's base FEN to postFEN for PV move 2+
+// A regression that re-pins ToRefutation's base FEN to postFEN for PV move 2+
 // (i.e. forgets to thread `fen` forward and keeps decoding against the
 // original pre-PV position) would instead decode PV[2] with BOTH knights
 // still on the board (needing file disambiguation) and the black king still
 // on e8 (not in check), producing "Ncd5" — visibly wrong on two counts. This
 // test verifies that divergence exists (so it would actually catch such a
-// regression) and then asserts toRefutation produces the correct, threaded
+// regression) and then asserts ToRefutation produces the correct, threaded
 // SAN for every ply.
 func TestToRefutation_ThreadsMultiMovePV(t *testing.T) {
 	postFEN := "4k3/8/8/8/8/2N1N3/8/6K1 w - - 0 1"
@@ -198,10 +198,10 @@ func TestToRefutation_ThreadsMultiMovePV(t *testing.T) {
 	}
 
 	ref := stockfish.Refutation{PV: pv, EvalAfterCp: 250}
-	got := toRefutation(postFEN, ref)
+	got := ToRefutation(postFEN, ref)
 
 	if len(got.PV) != len(pv) {
-		t.Fatalf("toRefutation PV length = %d, want %d", len(got.PV), len(pv))
+		t.Fatalf("ToRefutation PV length = %d, want %d", len(got.PV), len(pv))
 	}
 	for i, u := range pv {
 		if got.PV[i].UCI != u {
@@ -225,7 +225,7 @@ func TestToRefutation_ThreadsMultiMovePV(t *testing.T) {
 func TestToRefutation_EmitsKingToRookCastle(t *testing.T) {
 	postFEN := "r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1"
 	ref := stockfish.Refutation{PV: []string{"e1g1"}, EvalAfterCp: 120} // standard UCI in, king-to-rook out
-	got := toRefutation(postFEN, ref)
+	got := ToRefutation(postFEN, ref)
 	if len(got.PV) != 1 {
 		t.Fatalf("PV length = %d, want 1", len(got.PV))
 	}

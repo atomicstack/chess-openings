@@ -8,10 +8,10 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/config"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/corpus"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/pipeline"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/progress"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/config"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/corpus"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/pipeline"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/progress"
 )
 
 func main() {

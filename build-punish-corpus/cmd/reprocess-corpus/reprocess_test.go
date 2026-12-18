@@ -5,10 +5,10 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/chessx"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/config"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/corpus"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/uci"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/chessx"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/config"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/corpus"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/uci"
 )
 
 func testCfg() config.Config {
@@ -165,12 +165,12 @@ func TestProcessBlunder_CandidateCastlingConversion(t *testing.T) {
 // disagrees with the stored refutation's first move is flagged via the
 // mismatch return, without affecting the keep/drop decision.
 func TestProcessBlunder_RefutationMismatchDetected(t *testing.T) {
-	keyFEN := "4k3/8/8/8/8/2N1N3/8/6K1 w - -"
+	keyFEN := "4k3/8/8/8/8/2n1N3/8/6K1 w - -"
 	blunderUCI := "e3g4"
 	postFEN := postFENFor(t, keyFEN, blunderUCI)
 
 	f := uci.NewFake()
-	f.Script[postFEN] = []uci.Line{{Rank: 1, ScoreCp: 500, PV: []string{"c3d5"}}}
+	f.Script[postFEN] = []uci.Line{{Rank: 1, ScoreCp: 320, PV: []string{"c3d5", "g1f2"}}}
 
 	bl := corpus.Blunder{
 		Move: corpus.Move{UCI: blunderUCI},
@@ -182,7 +182,7 @@ func TestProcessBlunder_RefutationMismatchDetected(t *testing.T) {
 	cfg := testCfg()
 	rp := &reprocessor{eng: f, depth: cfg.StockfishDepth, multiPV: cfg.MultiPV, cfg: cfg}
 
-	_, keep, mismatch, _, fatal := rp.processBlunder(context.Background(), keyFEN, bl)
+	got, keep, mismatch, _, fatal := rp.processBlunder(context.Background(), keyFEN, bl)
 	if fatal != nil {
 		t.Fatalf("unexpected fatal error: %v", fatal)
 	}
@@ -191,6 +191,22 @@ func TestProcessBlunder_RefutationMismatchDetected(t *testing.T) {
 	}
 	if !mismatch {
 		t.Error("expected a refutation mismatch to be detected")
+	}
+	if ref := got.Refutation; ref.EvalAfterCp != 320 || len(ref.PV) != 2 ||
+		ref.PV[0].UCI != "c3d5" || ref.PV[1].UCI != "g1f2" {
+		t.Errorf("expected the fresh best line and score, got %+v", ref)
+	}
+}
+
+func TestProcessBlunder_DropsNewlyBelowThreshold(t *testing.T) {
+	t.Parallel()
+	key := "4k3/8/8/8/8/2n1N3/8/6K1 w - -"
+	bl := corpus.Blunder{Move: corpus.Move{UCI: "e3g4"}, Refutation: corpus.Refutation{EvalAfterCp: 300}}
+	f := uci.NewFake()
+	f.Script[postFENFor(t, key, bl.Move.UCI)] = []uci.Line{{Rank: 1, ScoreCp: 120, PV: []string{"c3d5"}}}
+	rp := reprocessor{eng: f, cfg: testCfg()}
+	if _, keep, _, _, err := rp.processBlunder(context.Background(), key, bl); err != nil || keep {
+		t.Fatalf("expected to drop a weak refutation after analysis, keep=%t err=%v", keep, err)
 	}
 }
 

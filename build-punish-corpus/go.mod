@@ -1,4 +1,4 @@
-module github.com/mattkoscica/chess-openings/build-punish-corpus
+module github.com/atomicstack/chess-openings/build-punish-corpus
 
 go 1.26.4
 

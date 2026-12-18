@@ -3,8 +3,8 @@ package selection
 import (
 	"sort"
 
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/bands"
-	"github.com/mattkoscica/chess-openings/build-punish-corpus/internal/config"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/bands"
+	"github.com/atomicstack/chess-openings/build-punish-corpus/internal/config"
 )
 
 type Raw struct {
