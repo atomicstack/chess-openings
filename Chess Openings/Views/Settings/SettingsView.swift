@@ -23,11 +23,20 @@ struct SettingsView: View {
                         PieceThemePicker(selection: Binding(
                             get: { current().pieceTheme },
                             set: { current().pieceTheme = $0; try? context.save() }
-                        ))
+                        ), palette: current().boardPalette)
                     } label: {
-                        LabeledContent("pieces", value: current().pieceTheme.rawValue)
+                        LabeledContent("pieces", value: current().pieceTheme.displayName)
                     }
                     .accessibilityIdentifier("piece-theme")
+                    NavigationLink {
+                        BoardColourPicker(selection: Binding(
+                            get: { current().boardPalette },
+                            set: { current().boardPalette = $0; try? context.save() }
+                        ), theme: current().pieceTheme)
+                    } label: {
+                        LabeledContent("board colour", value: current().boardPalette.rawValue)
+                    }
+                    .accessibilityIdentifier("board-colour")
                 }
                 Section("mastery") {
                     Stepper("correct streak: \(currentThreshold())",

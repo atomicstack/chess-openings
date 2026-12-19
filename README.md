@@ -27,11 +27,17 @@ reply and given a chance to retry (show-and-retry mode).
   it saves your results separately from book drills. you can also
   continue against the engine and resume that game after relaunch.
 
-- **piece themes** — open the gear in a drill or puzzle, then choose
-  **board → pieces**. compare the shaded **sculpted** set (the default)
-  with the outlined **basic** set on the same position. the choice is
-  saved for every board, including engine games, drag previews and
-  promotion choices.
+- **board appearance** — open the gear in a drill or puzzle. under
+  **board**, choose **pieces** to try **sculpted** (the default),
+  **basic** or **glass & marble**. the last set pairs faceted white
+  glass with veined black marble. drag previews and promotion choices
+  use the same pieces.
+
+  choose **board colour** to keep the original grey or try six colours
+  and their six pastel variations. turn on **move highlights** in the
+  preview to see the bishop's legal moves and capture ring. the app
+  saves board colour and pieces independently for every drill, puzzle
+  and engine game.
 - **two drill modes**
   - strict: wrong moves bounce back, no feedback
   - show-and-retry: the book move is revealed after a mistake so you can
@@ -44,9 +50,9 @@ reply and given a chance to retry (show-and-retry mode).
   mastery and current consistency at a glance. per-opening header in
   the list reads `x/y lines learned`.
 - **hint and solution buttons**: hint pulses the source square between
-  its base grey and the blue selection shade (animation phase anchored
+  its base colour and the selection shade (animation phase anchored
   to the moment you press the button, so every press starts identical).
-  solution draws a blue arrow from source to destination, with the
+  solution draws an arrow from source to destination, with the
   arrowhead tip centred on the target square — the arrow sits over the
   intermediate pieces on the board (so knight jumps are readable) and
   under the source piece. show-and-retry mistake feedback reuses the

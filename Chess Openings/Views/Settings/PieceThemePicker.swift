@@ -3,43 +3,11 @@ import ChessKit
 
 struct PieceThemePicker: View {
     @Binding var selection: PieceTheme
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-
-    // The same opening for every set, with all twelve pieces visible.
-    private static let position = Position(
-        fen: "r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 6 5"
-    ) ?? .standard
+    let palette: BoardPalette
 
     var body: some View {
-        Group {
-            if verticalSizeClass == .compact {
-                HStack(spacing: 24) {
-                    preview
-                    ScrollView { choices }
-                        .scrollBounceBehavior(.basedOnSize)
-                }
-                .padding()
-            } else {
-                ScrollView {
-                    VStack(spacing: 24) {
-                        preview
-                        choices
-                    }
-                    .frame(maxWidth: 560)
-                    .padding()
-                }
-            }
-        }
-        .background(Color(.systemGroupedBackground))
-        .navigationTitle("pieces")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private var preview: some View {
-        BoardView(position: Self.position, theme: selection)
-            .clipShape(RoundedRectangle(cornerRadius: 9))
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        BoardPreviewPicker(theme: selection, palette: palette) { choices }
+            .navigationTitle("pieces")
     }
 
     private var choices: some View {
@@ -57,7 +25,7 @@ struct PieceThemePicker: View {
                             sample(theme, .black, .queen)
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 7))
-                        Text(theme.rawValue)
+                        Text(theme.displayName)
                         Spacer()
                         Image(systemName: "checkmark")
                             .fontWeight(.semibold)
@@ -78,11 +46,9 @@ struct PieceThemePicker: View {
     }
 
     private func sample(_ theme: PieceTheme, _ color: Piece.Color, _ kind: Piece.Kind) -> some View {
-        Image(theme.assetName(color: color, kind: kind))
-            .resizable()
-            .scaledToFit()
+        theme.artwork(color: color, kind: kind)
             .frame(width: 36, height: 36)
-            .background(SquareView(isLight: color == .black, highlights: []))
+            .background(SquareView(isLight: color == .black, highlights: [], palette: palette))
             .accessibilityHidden(true)
     }
 }

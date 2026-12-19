@@ -3,6 +3,7 @@ import SwiftUI
 struct SquareView: View {
     let isLight: Bool
     let highlights: Set<HighlightKind>
+    var palette: BoardPalette = .grey
 
     /// Wall-clock instant the pulse highlight first appeared. Anchoring
     /// the LFO to this stamp (instead of `timeIntervalSinceReferenceDate`)
@@ -16,13 +17,13 @@ struct SquareView: View {
             let side = min(geo.size.width, geo.size.height)
             let lineWidth = side / 10
             ZStack {
-                Rectangle().fill(isLight ? Color(white: 139.0 / 255.0) : Color(white: 105.0 / 255.0))
+                Rectangle().fill(palette.square(isLight: isLight))
                 ForEach(rectHighlights, id: \.self) { h in
-                    Rectangle().fill(h.overlayColor)
+                    Rectangle().fill(h.overlayColor(on: palette))
                 }
                 if highlights.contains(.hintFromPulse), let start = pulseStartedAt {
-                    // Blue-selection overlay that fades in and out: the
-                    // square pulses between its base grey and the same
+                    // Selection overlay that fades in and out: the
+                    // square pulses between its base colour and the same
                     // shade `.selected` uses, then back. Time is measured
                     // from `pulseStartedAt`, so phase 0 == enable moment.
                     TimelineView(.animation) { ctx in
@@ -32,7 +33,7 @@ struct SquareView: View {
                         // → 0 at phase 0, peaks at 0.5, back to 0 at 1.
                         let amp = 0.5 - 0.5 * cos(2 * .pi * phase)
                         Rectangle()
-                            .fill(Color.blue.opacity(0.55 * amp))
+                            .fill(palette.moveAccent.opacity(0.55 * amp))
                     }
                 }
                 if highlights.contains(.captureTarget) {
@@ -41,7 +42,7 @@ struct SquareView: View {
                     // cardinal points (stroke draws half inside / half
                     // outside the path).
                     Circle()
-                        .stroke(Color.red.opacity(0.5), lineWidth: lineWidth)
+                        .stroke(palette.captureRing, lineWidth: lineWidth)
                         .frame(width: side - lineWidth, height: side - lineWidth)
                 }
             }

@@ -49,6 +49,7 @@ private struct PieceEntry {
 struct BoardView: View {
     let position: Position
     let theme: PieceTheme
+    let palette: BoardPalette
     let orientation: Side
     let highlights: [Square: Set<HighlightKind>]
     let bestMoveArrow: BestMoveArrow?
@@ -78,6 +79,7 @@ struct BoardView: View {
     init(
         position: Position,
         theme: PieceTheme = .sculpted,
+        palette: BoardPalette = .grey,
         orientation: Side = .white,
         highlights: [Square: Set<HighlightKind>] = [:],
         bestMoveArrow: BestMoveArrow? = nil,
@@ -88,6 +90,7 @@ struct BoardView: View {
     ) {
         self.position = position
         self.theme = theme
+        self.palette = palette
         self.orientation = orientation
         self.highlights = highlights
         self.bestMoveArrow = bestMoveArrow
@@ -147,7 +150,7 @@ struct BoardView: View {
         .onChange(of: bestMoveArrow) { _, arrow in
             // If the user pressed "solution" with an unrelated piece
             // already tapped, drop that selection so the new arrow
-            // overlay isn't accompanied by a stale blue legal-target
+            // overlay isn't accompanied by a stale legal-target
             // wash from the wrong piece. Keep the selection when it
             // matches the arrow source — that case is "the user picked
             // the right piece".
@@ -168,7 +171,8 @@ struct BoardView: View {
     private func squareCell(for sq: Square, fileNumber: Int, rank: Int, cellSize: CGFloat) -> some View {
         let view = SquareView(
             isLight: (fileNumber + rank) % 2 == 1,
-            highlights: effectiveHighlights(for: sq)
+            highlights: effectiveHighlights(for: sq),
+            palette: palette
         )
         .frame(width: cellSize, height: cellSize)
         .contentShape(Rectangle())
@@ -180,8 +184,7 @@ struct BoardView: View {
 
         if let piece = position.piece(at: sq), piece.color == userPieceColor {
             view.draggable(SquareToken(square: sq)) {
-                Image(theme.assetName(color: piece.color, kind: piece.kind))
-                    .resizable().scaledToFit()
+                theme.artwork(color: piece.color, kind: piece.kind)
                     .frame(width: cellSize, height: cellSize)
                     .padding(4)
             }
@@ -204,9 +207,7 @@ struct BoardView: View {
         ZStack {
             ForEach(pieceTokens) { token in
                 if shouldRender(token, excluding: excluding, including: including) {
-                    Image(theme.assetName(color: token.color, kind: token.kind))
-                        .resizable()
-                        .scaledToFit()
+                    theme.artwork(color: token.color, kind: token.kind)
                         .frame(width: cell, height: cell)
                         .padding(4)
                         .position(
@@ -234,7 +235,7 @@ struct BoardView: View {
             AnimatedMoveArrow(
                 route: arrowRoute(from: arrow.from, to: arrow.to, cell: cell),
                 cell: cell,
-                color: Color.blue.opacity(0.75),
+                color: palette.moveAccent.opacity(0.75),
                 // Restart the grow animation whenever the move changes.
                 animationKey: "\(arrow.from.file.number)\(arrow.from.rank.value)"
                     + "-\(arrow.to.file.number)\(arrow.to.rank.value)"
@@ -372,7 +373,7 @@ struct BoardView: View {
                    victim.color != position.sideToMove {
                     result.insert(.captureTarget)
                 } else {
-                    // Suppress the blue legal-target wash when the square
+                    // Suppress the legal-target wash when the square
                     // already carries a show-and-retry hint tint — the
                     // green hint should stay pure rather than mixing into
                     // a muddy teal with the "you could move here"

@@ -5,12 +5,12 @@ enum HighlightKind {
 
     /// Fill color for rectangle-style highlights. `captureTarget` is
     /// rendered as a stroked circle instead (see `SquareView`), and
-    /// `hintFromPulse` is rendered as a hue-rotating overlay driven by
+    /// `hintFromPulse` is rendered as a pulsing overlay driven by
     /// a `TimelineView` — both bypass the static-fill path.
-    var overlayColor: Color {
+    func overlayColor(on palette: BoardPalette) -> Color {
         switch self {
-        case .selected:       return .blue.opacity(0.35)
-        case .legalTarget:    return .blue.opacity(0.18)
+        case .selected:       return palette.moveAccent.opacity(palette == .grey ? 0.35 : 0.52)
+        case .legalTarget:    return palette.moveAccent.opacity(palette == .grey ? 0.18 : 0.32)
         case .hintFrom:       return Color(red: 0.55, green: 0.92, blue: 0.55).opacity(0.50)
         case .hintTo:         return Color(red: 0.55, green: 0.92, blue: 0.55).opacity(0.30)
         case .hintFromPulse:  return .clear

@@ -13,6 +13,12 @@ final class UserSettings {
     var punishRatingBandRaw: String = RatingBand.intermediate.rawValue
 
     var pieceThemeRaw: String = PieceTheme.sculpted.rawValue
+    var boardPaletteRaw: String = BoardPalette.grey.rawValue
+
+    var boardPalette: BoardPalette {
+        get { BoardPalette(rawValue: boardPaletteRaw) ?? .grey }
+        set { boardPaletteRaw = newValue.rawValue }
+    }
 
     var pieceTheme: PieceTheme {
         get { PieceTheme(rawValue: pieceThemeRaw) ?? .sculpted }

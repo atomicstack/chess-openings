@@ -12,8 +12,7 @@ struct PromotionPickerView: View {
             HStack(spacing: 8) {
                 ForEach([Piece.Kind.queen, .rook, .bishop, .knight], id: \.self) { kind in
                     Button { onChoose(kind) } label: {
-                        Image(theme.assetName(color: side.ckColor, kind: kind))
-                            .resizable().scaledToFit().frame(width: 48, height: 48)
+                        theme.artwork(color: side.ckColor, kind: kind).frame(width: 48, height: 48)
                     }
                     .accessibilityLabel(kind.description.lowercased())
                 }
