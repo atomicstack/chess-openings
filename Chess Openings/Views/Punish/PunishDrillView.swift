@@ -115,6 +115,7 @@ struct PunishDrillView: View {
 
                 BoardView(
                     position: playout?.position ?? s.position,
+                    theme: settings?.pieceTheme ?? .sculpted,
                     orientation: opening.side,
                     highlights: boardHighlights(for: s),
                     bestMoveArrow: solutionArrow(for: s),

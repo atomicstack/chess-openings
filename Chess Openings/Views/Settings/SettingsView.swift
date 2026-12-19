@@ -18,6 +18,17 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                 }
+                Section("board") {
+                    NavigationLink {
+                        PieceThemePicker(selection: Binding(
+                            get: { current().pieceTheme },
+                            set: { current().pieceTheme = $0; try? context.save() }
+                        ))
+                    } label: {
+                        LabeledContent("pieces", value: current().pieceTheme.rawValue)
+                    }
+                    .accessibilityIdentifier("piece-theme")
+                }
                 Section("mastery") {
                     Stepper("correct streak: \(currentThreshold())",
                             value: bindingThreshold(), in: 1...10)

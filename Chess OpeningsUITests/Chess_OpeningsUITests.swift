@@ -23,7 +23,7 @@ final class Chess_OpeningsUITests: XCTestCase {
     }
 
     @MainActor
-    func test_punish_tab_opens_a_playable_line() throws {
+    private func openPuzzle() -> XCUIApplication {
         let app = XCUIApplication()
         app.launch()
         let punish = app.tabBars.buttons["punish"]
@@ -33,6 +33,53 @@ final class Chess_OpeningsUITests: XCTestCase {
         XCTAssertTrue(line.waitForExistence(timeout: 20))
         line.tap()
         XCTAssertTrue(app.staticTexts["find the punish"].waitForExistence(timeout: 10))
+        return app
+    }
+
+    @MainActor
+    func test_punish_tab_opens_a_playable_line() {
+        _ = openPuzzle()
+    }
+
+    @MainActor
+    func test_piece_themes_preview_and_persist() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = openPuzzle()
+        app.buttons["settings"].tap()
+        let pieces = app.buttons["piece-theme"]
+        XCTAssertTrue(pieces.waitForExistence(timeout: 5))
+        pieces.tap()
+        let original = app.buttons["theme-sculpted"]
+        XCTAssertTrue(original.waitForExistence(timeout: 5))
+        let initial = ["sculpted", "basic"].first {
+            app.buttons["theme-\($0)"].isSelected
+        }
+        XCTAssertNotNil(initial)
+        func capture(_ name: String) {
+            let preview = XCTAttachment(screenshot: app.screenshot())
+            preview.name = name
+            preview.lifetime = .keepAlways
+            add(preview)
+        }
+        for name in ["sculpted", "basic"] {
+            let option = app.buttons["theme-\(name)"]
+            option.tap()
+            XCTAssertTrue(option.isSelected)
+            if name == "sculpted" { capture(name) }
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(app.buttons["theme-basic"].isHittable)
+        XCTAssertTrue(app.buttons["theme-sculpted"].isHittable)
+        XCUIDevice.shared.orientation = .portrait
+        app.terminate()
+        _ = openPuzzle()
+        app.buttons["settings"].tap()
+        app.buttons["piece-theme"].tap()
+        XCTAssertTrue(app.buttons["theme-basic"].isSelected)
+        capture("basic")
+        if let initial {
+            app.buttons["theme-\(initial)"].tap()
+        }
     }
 
     @MainActor

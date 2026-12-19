@@ -27,6 +27,11 @@ reply and given a chance to retry (show-and-retry mode).
   it saves your results separately from book drills. you can also
   continue against the engine and resume that game after relaunch.
 
+- **piece themes** — open the gear in a drill or puzzle, then choose
+  **board → pieces**. compare the shaded **sculpted** set (the default)
+  with the outlined **basic** set on the same position. the choice is
+  saved for every board, including engine games, drag previews and
+  promotion choices.
 - **two drill modes**
   - strict: wrong moves bounce back, no feedback
   - show-and-retry: the book move is revealed after a mistake so you can

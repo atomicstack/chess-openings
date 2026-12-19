@@ -12,6 +12,13 @@ final class UserSettings {
     var moveQualityBadgeMs: Int = 1750
     var punishRatingBandRaw: String = RatingBand.intermediate.rawValue
 
+    var pieceThemeRaw: String = PieceTheme.sculpted.rawValue
+
+    var pieceTheme: PieceTheme {
+        get { PieceTheme(rawValue: pieceThemeRaw) ?? .sculpted }
+        set { pieceThemeRaw = newValue.rawValue }
+    }
+
     var drillMode: DrillMode {
         get { DrillMode(rawValue: drillModeRaw) ?? .strict }
         set { drillModeRaw = newValue.rawValue }

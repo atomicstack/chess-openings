@@ -104,6 +104,7 @@ struct DrillView: View {
 
                 BoardView(
                     position: playout?.position ?? s.position,
+                    theme: settings?.pieceTheme ?? .sculpted,
                     orientation: opening.side,
                     highlights: boardHighlights(for: s),
                     bestMoveArrow: bestMoveArrow(for: s),

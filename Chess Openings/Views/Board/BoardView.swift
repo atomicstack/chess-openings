@@ -48,6 +48,7 @@ private struct PieceEntry {
 
 struct BoardView: View {
     let position: Position
+    let theme: PieceTheme
     let orientation: Side
     let highlights: [Square: Set<HighlightKind>]
     let bestMoveArrow: BestMoveArrow?
@@ -76,6 +77,7 @@ struct BoardView: View {
 
     init(
         position: Position,
+        theme: PieceTheme = .sculpted,
         orientation: Side = .white,
         highlights: [Square: Set<HighlightKind>] = [:],
         bestMoveArrow: BestMoveArrow? = nil,
@@ -85,6 +87,7 @@ struct BoardView: View {
         onMoveAnimationCompleted: @escaping () -> Void = {}
     ) {
         self.position = position
+        self.theme = theme
         self.orientation = orientation
         self.highlights = highlights
         self.bestMoveArrow = bestMoveArrow
@@ -154,7 +157,7 @@ struct BoardView: View {
             }
         }
         .popover(item: $promotionContext, attachmentAnchor: .point(.center)) { ctx in
-            PromotionPickerView(side: sideToMove) { kind in
+            PromotionPickerView(side: sideToMove, theme: theme) { kind in
                 completePromotion(ctx: ctx, kind: kind)
             }
             .presentationCompactAdaptation(.popover)
@@ -177,7 +180,7 @@ struct BoardView: View {
 
         if let piece = position.piece(at: sq), piece.color == userPieceColor {
             view.draggable(SquareToken(square: sq)) {
-                Image(assetName(color: piece.color, kind: piece.kind))
+                Image(theme.assetName(color: piece.color, kind: piece.kind))
                     .resizable().scaledToFit()
                     .frame(width: cellSize, height: cellSize)
                     .padding(4)
@@ -201,7 +204,7 @@ struct BoardView: View {
         ZStack {
             ForEach(pieceTokens) { token in
                 if shouldRender(token, excluding: excluding, including: including) {
-                    Image(assetName(color: token.color, kind: token.kind))
+                    Image(theme.assetName(color: token.color, kind: token.kind))
                         .resizable()
                         .scaledToFit()
                         .frame(width: cell, height: cell)
@@ -517,20 +520,6 @@ struct BoardView: View {
     private func displayRow(for sq: Square) -> CGFloat {
         let r = CGFloat(sq.rank.value - 1)
         return orientation == .white ? (7 - r) : r
-    }
-
-    private func assetName(color: Piece.Color, kind: Piece.Kind) -> String {
-        let c = (color == .white) ? "w" : "b"
-        let k: String
-        switch kind {
-        case .pawn: k = "p"
-        case .knight: k = "n"
-        case .bishop: k = "b"
-        case .rook: k = "r"
-        case .queen: k = "q"
-        case .king: k = "k"
-        }
-        return c + k
     }
 }
 
