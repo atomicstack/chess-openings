@@ -31,6 +31,8 @@ final class AudioService: AudioServicing {
     /// A move sound staged by `arm(_:)`, waiting for the board's move
     /// animation to finish before it plays (see `flushArmed`).
     private var armedEffect: SoundEffect? = nil
+    // AVAudioPlayer holds its delegate weakly. Only the final move needs one.
+    private var pendingVictory: MoveSoundCompletion?
 
     init(isEnabled: @escaping () -> Bool) {
         self.isEnabled = isEnabled
@@ -47,15 +49,44 @@ final class AudioService: AudioServicing {
     nonisolated deinit { }
 
     func play(_ effect: SoundEffect) {
-        lastAttemptedEffect = effect
+        _ = start(effect)
+    }
+
+    private func start(_ effect: SoundEffect, delegate: AVAudioPlayerDelegate? = nil) -> Bool {
         guard isEnabled() else {
             lastAttemptedEffect = nil
-            return
+            return false
         }
-        guard let player = loadPlayer(for: effect) else { return }
+        lastAttemptedEffect = effect
+        guard let player = loadPlayer(for: effect) else { return false }
         configureSessionIfNeeded()
+        player.delegate = delegate
         player.currentTime = 0
-        player.play()
+        return player.play()
+    }
+
+    /// The drill grades the line immediately. Its celebration waits for the
+    /// board to land the piece and for the final move's clip to finish.
+    func bindDrill(_ session: DrillSession, onVictory: @escaping () -> Void) {
+        session.onMoveApplied = { [weak self] move, pre, post, byUser in
+            self?.arm(.forMove(move, pre: pre, post: post, byUser: byUser))
+        }
+        session.onLineComplete = { [weak self, weak session] in
+            guard let self, session?.isScoredCompletion == true else { return }
+            self.pendingVictory = MoveSoundCompletion { [weak self, weak session] in
+                guard let self else { return }
+                self.pendingVictory = nil
+                guard session?.isScoredCompletion == true else { return }
+                self.play(.lineVictory)
+                onVictory()
+            }
+        }
+        session.onIncorrectMove = { [weak self] _, _ in self?.play(.wrongMove) }
+    }
+
+    func cancelPendingMove() {
+        armedEffect = nil
+        pendingVictory = nil
     }
 
     /// Both playout screens flush this cue when the piece lands.
@@ -76,6 +107,7 @@ final class AudioService: AudioServicing {
     /// of before it has finished sliding. Only one move sound is ever
     /// in flight (moves are >700ms apart), so a single slot suffices.
     func arm(_ effect: SoundEffect) {
+        pendingVictory = nil
         armedEffect = effect
     }
 
@@ -86,7 +118,10 @@ final class AudioService: AudioServicing {
     func flushArmed() {
         guard let effect = armedEffect else { return }
         armedEffect = nil
-        play(effect)
+        if !start(effect, delegate: pendingVictory) {
+            // Muted or unavailable audio has nothing left to wait for.
+            pendingVictory?.finish()
+        }
     }
 
     private func configureSessionIfNeeded() {
@@ -116,5 +151,24 @@ final class AudioService: AudioServicing {
         player.prepareToPlay()
         players[effect] = player
         return player
+    }
+}
+
+/// Releasing this delegate cancels the celebration if the player leaves or
+/// a different move replaces the pending one.
+@MainActor
+private final class MoveSoundCompletion: NSObject, AVAudioPlayerDelegate {
+    let finish: () -> Void
+
+    init(_ finish: @escaping () -> Void) {
+        self.finish = finish
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor [weak self] in self?.finish() }
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        Task { @MainActor [weak self] in self?.finish() }
     }
 }

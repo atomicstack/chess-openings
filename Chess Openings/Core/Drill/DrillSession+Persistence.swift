@@ -4,7 +4,7 @@ import SwiftData
 extension DrillSession {
     /// Hook a `DrillSession`'s observation callbacks into SwiftData so
     /// `line.mastery` is updated and persisted every time the user
-    /// finishes a line or plays an off-book move. Composes with any
+    /// finishes a scored attempt or plays an off-book move. Composes with any
     /// callbacks already attached (e.g. audio); pre-existing closures
     /// are invoked after the persistence step.
     @MainActor
@@ -16,7 +16,8 @@ extension DrillSession {
     ) {
         let priorComplete = onLineComplete
         onLineComplete = { [weak self] in
-            guard let self else { priorComplete?(); return }
+            defer { priorComplete?() }
+            guard let self, self.isScoredCompletion else { return }
             service.recordCompletion(
                 line: line,
                 madeMistake: !self.completedWithoutMistake,
@@ -24,7 +25,6 @@ extension DrillSession {
             )
             Self.ensureInContext(line.mastery, context: context)
             try? context.save()
-            priorComplete?()
         }
 
         let priorIncorrect = onIncorrectMove

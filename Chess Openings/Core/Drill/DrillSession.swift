@@ -51,6 +51,18 @@ final class DrillSession {
     private(set) var correctStreak: Int
     private(set) var completedWithoutMistake: Bool
 
+    /// A takeback, preview or mid-line start makes this run practice until reset.
+    /// Mistakes are separate: a full attempt with a mistake still resets the streak.
+    private var isPractice = false
+
+    // Invalidate suspended submissions on undo/reset, even if the player
+    // immediately replays the same move before the old reply wakes up.
+    @ObservationIgnored private var revision = 0
+
+    var isScoredCompletion: Bool {
+        status == .lineComplete && !isPractice && historyByUser.contains(true)
+    }
+
     /// Total seconds the user has been actively on the clock for this
     /// line — summed over every wall-clock interval where the board was
     /// waiting on the user (status `.waitingForUser` or `.mistake`).
@@ -130,6 +142,9 @@ final class DrillSession {
     }
 
     func submit(_ move: Move) async {
+        guard status != .evaluating, status != .lineComplete else { return }
+        let submittedRevision = revision
+
         // close the current "your turn" interval — the user just acted.
         // clear the stamp so the scripted-reply sleep below isn't counted.
         accumulateUserThinking()
@@ -139,10 +154,11 @@ final class DrillSession {
         status = .evaluating
 
         let candidates = await oracle.acceptableMoves(at: position, history: history)
+        guard submittedRevision == revision else { return }
         guard let match = candidates.first(where: { Self.sameChessMove($0.move, move) }) else {
             // off-book
             completedWithoutMistake = false
-            correctStreak = 0
+            if !isPractice { correctStreak = 0 }
             let bookPly = history.count < line.plies.count
                 ? line.plies[history.count]
                 : BookPly(san: "", uci: "")
@@ -174,6 +190,7 @@ final class DrillSession {
             if let replyMove = SANParser.parse(move: replyPly.san, in: position) {
                 if scriptedReplyDelayMs > 0 {
                     try? await Task.sleep(for: .milliseconds(scriptedReplyDelayMs))
+                    guard submittedRevision == revision else { return }
                 }
                 recordApply(replyMove, byUser: false)
             }
@@ -241,6 +258,9 @@ final class DrillSession {
         }
 
         reset()
+        // A saved prefix cannot establish whether an earlier move was undone.
+        // White's automatic opener alone still leaves Black at their first turn.
+        isPractice = persisted.count > (userSide == .black ? 1 : 0)
         for (move, byUser) in persisted {
             recordApply(move, byUser: byUser)
         }
@@ -286,6 +306,7 @@ final class DrillSession {
         guard history.count < line.plies.count else { return }
         let ply = line.plies[history.count]
         guard let move = SANParser.parse(move: ply.san, in: position) else { return }
+        if viaShowLine || position.sideToMove == userSide.ckColor { isPractice = true }
         recordApply(move, byUser: false)
         if history.count >= line.plies.count {
             // Attribute the completion. Black-side scaffold autoplay
@@ -309,7 +330,7 @@ final class DrillSession {
     private func finishLine() {
         lastPromptAt = nil
         status = .lineComplete
-        if completedWithoutMistake { correctStreak += 1 }
+        if isScoredCompletion && completedWithoutMistake { correctStreak += 1 }
         onLineComplete?()
     }
 
@@ -337,6 +358,8 @@ final class DrillSession {
         let target = userSide.ckColor
         for k in stride(from: history.count - 1, through: 0, by: -1) {
             if preMovePositions[k].sideToMove == target {
+                revision += 1
+                isPractice = true
                 let popCount = history.count - k
                 history.removeLast(popCount)
                 preMovePositions.removeLast(popCount)
@@ -354,12 +377,14 @@ final class DrillSession {
 
     /// Return to the initial position and clear all drill state.
     func reset() {
+        revision += 1
         history = []
         preMovePositions = []
         historyByUser = []
         board = Board(position: .standard)
         position = board.position
         status = .waitingForUser
+        isPractice = false
         completedWithoutMistake = true
         completedViaShowLine = false
         userThinkingTime = 0

@@ -18,7 +18,7 @@ struct DrillView: View {
     @State private var playout: EnginePlayoutSession?
     @State private var engineService: EngineService?
     @State private var playoutHint: EngineMove?
-    @State private var wasLearnedAtSessionStart: Bool = false
+    @State private var hasCelebratedMastery: Bool = false
     @State private var confettiTrigger: Date?
     @State private var moveAnnotation: MoveAnnotation?
     @State private var pendingConfirmation: PlayoutConfirmation?
@@ -30,8 +30,7 @@ struct DrillView: View {
     /// Drives the "show line" autoplay feature in drill mode. While
     /// `showLineIsPlaying` is true a background task ticks the book
     /// forward one ply per second; toggling the button cancels the
-    /// task. Plays do NOT update `LineProgress` — see `startShowLine`
-    /// for the `onLineComplete` swap that achieves that.
+    /// task. The first preview move makes this a practice run.
     @State private var showLineIsPlaying: Bool = false
     @State private var showLineTask: Task<Void, Never>?
 
@@ -231,6 +230,7 @@ struct DrillView: View {
             // and the audio layer plays move sfx behind the user's
             // back while they're staring at the line list.
             if let s = session { stopShowLine(on: s) }
+            audio?.cancelPendingMove()
         }
         .onChange(of: session?.history.count ?? 0) { _, _ in
             // Any applied move — user, reply, autoplay, undo, reset —
@@ -299,17 +299,15 @@ struct DrillView: View {
         .frame(minHeight: 40, alignment: .leading)
     }
 
-    /// End-of-line banner. Text is "perfect" for a clean run, otherwise
-    /// "line complete". A bouncing green checkmark always trails; if the
+    /// End-of-line banner. A bouncing green checkmark always trails; if the
     /// run also averaged under 1 second per ply, a "speedy" tag with a
-    /// bouncing yellow bolt is appended. Both medals are suppressed
-    /// when the line was finished by the "show line" playback feature
-    /// — celebrating a run the user just watched would be misleading.
+    /// bouncing yellow bolt is appended. Practice runs earn neither medal.
     @ViewBuilder
     private func completeBanner(for s: DrillSession) -> some View {
-        let earnedRun = !s.completedViaShowLine
+        let earnedRun = s.isScoredCompletion
+        let result = s.completedWithoutMistake ? "perfect" : "line complete"
         HStack(spacing: 6) {
-            Text((earnedRun && s.completedWithoutMistake) ? "perfect" : "line complete")
+            Text(earnedRun ? result : "practice complete")
                 .font(.callout)
                 .foregroundStyle(.green)
             Image(systemName: "checkmark")
@@ -430,6 +428,7 @@ struct DrillView: View {
 
             Button {
                 stopShowLine(on: s)
+                audio?.cancelPendingMove()
                 s.undo()
             } label: {
                 Label("undo", systemImage: "arrow.uturn.backward")
@@ -440,6 +439,7 @@ struct DrillView: View {
 
             Button {
                 stopShowLine(on: s)
+                audio?.cancelPendingMove()
                 s.reset()
                 if opening.side == .black {
                     scheduleBlackSideAutoplay(on: s)
@@ -456,8 +456,7 @@ struct DrillView: View {
     /// Second-row "show line" button used in drill mode. Plays the
     /// remaining book plies one per second so the user can preview the
     /// line without drilling it. Acts as a play/pause toggle; the
-    /// playback does not count toward `LineProgress` (see
-    /// `startShowLine`).
+    /// playback does not count toward `LineProgress`.
     private func showLineRow(for s: DrillSession) -> some View {
         let lineExhausted = s.history.count >= line.plies.count
         return HStack {
@@ -502,16 +501,9 @@ struct DrillView: View {
     private func startShowLine(on s: DrillSession) {
         guard !showLineIsPlaying else { return }
         guard s.history.count < line.plies.count else { return }
-        // Detach the line-complete callback so finishing the line via
-        // autoplay does NOT update LineProgress, play the victory sfx,
-        // or trigger the learning confetti. Restored when the task
-        // ends (cancel, line done, or no more plies).
-        let priorComplete = s.onLineComplete
-        s.onLineComplete = nil
         showLineIsPlaying = true
         showLineTask = Task { @MainActor in
             defer {
-                s.onLineComplete = priorComplete
                 showLineIsPlaying = false
                 showLineTask = nil
             }
@@ -544,9 +536,8 @@ struct DrillView: View {
         let mode = settings?.drillMode ?? .strict
         let threshold = settings?.masteryThreshold ?? 3
         let initialStreak = line.mastery?.correctStreak ?? 0
-        // Snapshot the learned state at session start so onLineComplete
-        // can tell when the run *just* tipped the line into learned.
-        wasLearnedAtSessionStart = line.mastery?.isLearned ?? false
+        // Celebrate only the first transition to learned, including across resets.
+        hasCelebratedMastery = line.mastery?.isLearned ?? false
         let s = DrillSession(
             line: snapshot,
             oracle: oracle,
@@ -559,22 +550,12 @@ struct DrillView: View {
         let player = AudioService(isEnabled: { [settingsList] in
             settingsList.first?.soundsEnabled ?? true
         })
-        s.onMoveApplied = { move, pre, post, byUser in
-            let sfx = SoundEffect.forMove(move, pre: pre, post: post, byUser: byUser)
-            // Arm, don't play — the board fires the sound when the
-            // piece-move animation finishes (see onMoveAnimationCompleted).
-            player.arm(sfx)
-        }
-        s.onLineComplete = {
-            player.play(.lineVictory)
-            // Persistence has already run by this point (attachProgressTracking
-            // wraps this callback as its `priorComplete`). Fire confetti only
-            // on the transition into learned, not on subsequent learned runs.
-            if !wasLearnedAtSessionStart, line.mastery?.isLearned == true {
+        player.bindDrill(s) {
+            if !hasCelebratedMastery, line.mastery?.isLearned == true {
+                hasCelebratedMastery = true
                 confettiTrigger = Date()
             }
         }
-        s.onIncorrectMove = { _, _ in player.play(.wrongMove) }
         // Wire persistence *after* the audio callbacks so the helper's
         // composition picks them up as the "prior" closures and still
         // fires them once persistence has run.

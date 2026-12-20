@@ -42,13 +42,12 @@ reply and given a chance to retry (show-and-retry mode).
   - strict: wrong moves bounce back, no feedback
   - show-and-retry: the book move is revealed after a mistake so you can
     replay it correctly
-- **mastery tracking**: each line records a correct-streak. hit the
-  mastery threshold (default 3) without mistakes and the line is marked
-  learned. once learned, a line stays learned even if you make a
-  mistake later — only the streak counter resets. the learned row
-  shows both the badge and the live streak so you can see permanent
-  mastery and current consistency at a glance. per-opening header in
-  the list reads `x/y lines learned`.
+- **mastery tracking** — play from move one without mistakes or undo
+  to add to your streak. when playing black, the app plays white’s first
+  move for you. reaching the mastery threshold (default 3) marks the
+  line as learned. a later mistake on a scored attempt resets the
+  streak, but the learned badge stays. each row shows both, and the
+  opening header shows `x/y lines learned`.
 - **hint and solution buttons**: hint pulses the source square between
   its base colour and the selection shade (animation phase anchored
   to the moment you press the button, so every press starts identical).
@@ -65,17 +64,17 @@ reply and given a chance to retry (show-and-retry mode).
   pauses; navigating away (back button) cancels the playback so audio
   doesn't continue behind your back. lines completed via show line
   don't earn the "perfect" or "speedy" medals.
-- **undo / reset**: undo always lands at a position where it's your
-  turn (never the opponent's) — even after the show-line preview
-  applied an odd number of plies. reset returns to the starting
-  position (or to the post-scaffold state for a black-side opening).
-  show-line autoplay is cancelled by undo, reset, or any human move.
-- **board sounds**: chess.com-style sfx for moves, captures, castles,
-  promotions, checks, and checkmate in engine games, with a separate "opponent move" sound for
-  scripted replies. capture/check classification covers both user and
-  engine moves (the engine reply is run through chesskit's `Board` so
-  the forwarded move carries `.capture(piece)` and `checkState`, not
-  just a bare quiet-move record). togglable in settings.
+- **undo / reset** — undo takes you back to your turn. after an undo,
+  a show-line preview or a mid-line resume, you can finish for practice.
+  a practice finish leaves your attempt and completion counts and streak
+  unchanged. use **reset** to start a new scored attempt from move one.
+  undo, reset and playing a move all stop show-line playback.
+- **board sounds** — moves, captures, castles, promotions and checks
+  have distinct sounds. quiet moves also sound different for each side.
+  on a scored finish, the final piece lands and its move sound finishes
+  before the victory sound plays. if you’ve just learned the line,
+  confetti appears with the victory sound. with sounds off in settings,
+  confetti appears when the piece lands.
 - **dual-source lines**: every opening is seeded from two lichess
   explorer sources — masters database (games ≥50) and online 2200-2500
   blitz/rapid/classical (games ≥500). lines are grouped by source in

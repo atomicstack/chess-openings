@@ -135,6 +135,76 @@ final class AudioTests: XCTestCase {
         XCTAssertEqual(svc.lastAttemptedEffect, .capture)
     }
 
+    @MainActor
+    private func drill(_ moves: [String]) -> DrillSession {
+        let plies = moves.map { BookPly(san: $0, uci: "0000") }
+        return DrillSession(line: LineSnapshot(plies: plies), oracle: LineBookOracle(plies: plies),
+                            mode: .strict, masteryThreshold: 1)
+    }
+
+    @MainActor
+    func test_drill_victory_waits_for_final_move_and_its_audio() async throws {
+        for moves in [["e4"], ["e4", "e5"]] {
+            let session = drill(moves)
+            let audio = AudioService(isEnabled: { true })
+            let celebrated = expectation(description: "celebration after final move")
+            var count = 0
+            audio.bindDrill(session) {
+                count += 1
+                celebrated.fulfill()
+            }
+
+            await session.submit(try SanCodec.parse("e4", in: session.position))
+            XCTAssertEqual(session.status, .lineComplete)
+            XCTAssertNil(audio.lastAttemptedEffect)
+            XCTAssertEqual(count, 0)
+            audio.flushArmed()
+            XCTAssertEqual(audio.lastAttemptedEffect, moves.count == 1 ? .moveSelf : .moveOpponent)
+            XCTAssertEqual(count, 0, "the move sound has only just started")
+            await fulfillment(of: [celebrated], timeout: 3)
+            XCTAssertEqual(audio.lastAttemptedEffect, .lineVictory)
+            audio.flushArmed()
+            XCTAssertEqual(count, 1)
+        }
+    }
+
+    @MainActor
+    func test_muted_drill_celebrates_once_when_piece_lands() async throws {
+        let session = drill(["e4"])
+        let audio = AudioService(isEnabled: { false })
+        var count = 0
+        audio.bindDrill(session) { count += 1 }
+        let first = try SanCodec.parse("e4", in: session.position)
+        await session.submit(first)
+        XCTAssertEqual(count, 0)
+        audio.flushArmed()
+        audio.flushArmed()
+        XCTAssertEqual(count, 1)
+        XCTAssertNil(audio.lastAttemptedEffect)
+
+        session.undo()
+        await session.submit(first)
+        audio.flushArmed()
+        XCTAssertEqual(count, 1)
+    }
+
+    @MainActor
+    func test_undo_or_reset_before_landing_cancels_pending_celebration() async throws {
+        let session = drill(["e4"])
+        let audio = AudioService(isEnabled: { false })
+        var count = 0
+        audio.bindDrill(session) { count += 1 }
+        let first = try SanCodec.parse("e4", in: session.position)
+        await session.submit(first)
+        session.undo()
+        audio.flushArmed()
+        session.reset()
+        await session.submit(first)
+        session.reset()
+        audio.flushArmed()
+        XCTAssertEqual(count, 0)
+    }
+
     // MARK: - armed move sound (plays on animation completion)
 
     /// Arming a move sound must NOT play it immediately — the whole
